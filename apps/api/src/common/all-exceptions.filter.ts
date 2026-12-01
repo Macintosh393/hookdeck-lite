@@ -9,6 +9,7 @@ import type { ApiErrorCode, ErrorResponse } from '@hdl/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ENV, LOGGER } from '../tokens.js';
 import { ApiError } from './api-error.js';
+import { bodyLimitFor } from './limits.js';
 
 export interface MappedError {
   status: number;
@@ -103,7 +104,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const reply = http.getResponse<FastifyReply>();
     const requestId = request.id;
 
-    const mapped = mapException(exception, this.env.INGEST_MAX_BODY_BYTES);
+    const mapped = mapException(
+      exception,
+      bodyLimitFor(request.url, this.env.INGEST_MAX_BODY_BYTES),
+    );
     if (mapped.status >= 500) {
       // `err` is pino's key for an error: it logs the message and the stack.
       this.logger.error({ requestId, err: exception }, 'Unhandled error while handling a request');

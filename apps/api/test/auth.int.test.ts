@@ -1,7 +1,7 @@
 // Integration tests for API-key auth and tenant isolation on the management API: AC13.1–AC13.3,
 // AC12.2 (docs/PRD.md) and SEC-AUTH-01 to SEC-AUTH-04, SEC-ENC-06, SEC-ENC-07, SEC-LIM-04
-// (docs/SECURITY.md#security-test-checklist), for the endpoints that exist on Day 2.
-// The stream (SEC-AUTH-04, SEC-AUTH-05 over HTTP) and the CRUD endpoints arrive on Day 3.
+// (docs/SECURITY.md#security-test-checklist), for every endpoint of docs/api/openapi.yaml.
+// The stream's own isolation test (SEC-AUTH-05 over HTTP) is in stream.int.test.ts.
 import { hashApiKey } from '@hdl/core';
 import type { ErrorResponse, Whoami } from '@hdl/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -98,10 +98,29 @@ describe('API-key auth and tenant isolation', () => {
       expect((await get('/api/v1/whoami', key.headers)).statusCode).toBe(401);
     });
 
-    it('SEC-AUTH-04 every /api/v1 route built so far answers 401 without a key and runs no handler', async () => {
+    it('SEC-AUTH-04 every /api/v1 route, the stream included, answers 401 without a key and runs no handler', async () => {
       const id = '019a7b2e-6c1f-7a3b-9d4e-2f1a8c5b7e90';
-      const routes: Array<['GET' | 'POST', string]> = [
+      const routes: Array<['GET' | 'POST' | 'PATCH' | 'DELETE', string]> = [
         ['GET', '/api/v1/whoami'],
+        ['GET', '/api/v1/stream'],
+        ['GET', '/api/v1/sources'],
+        ['POST', '/api/v1/sources'],
+        ['GET', `/api/v1/sources/${sourceB.id}`],
+        ['PATCH', `/api/v1/sources/${sourceB.id}`],
+        ['DELETE', `/api/v1/sources/${sourceB.id}`],
+        ['GET', '/api/v1/destinations'],
+        ['POST', '/api/v1/destinations'],
+        ['GET', `/api/v1/destinations/${destinationB.id}`],
+        ['PATCH', `/api/v1/destinations/${destinationB.id}`],
+        ['DELETE', `/api/v1/destinations/${destinationB.id}`],
+        ['POST', `/api/v1/destinations/${destinationB.id}/rotate-secret`],
+        ['GET', '/api/v1/connections'],
+        ['POST', '/api/v1/connections'],
+        ['GET', `/api/v1/connections/${destinationB.connectionId}`],
+        ['PATCH', `/api/v1/connections/${destinationB.connectionId}`],
+        ['DELETE', `/api/v1/connections/${destinationB.connectionId}`],
+        ['GET', '/api/v1/metrics/summary'],
+        ['GET', '/api/v1/metrics/timeseries'],
         ['GET', '/api/v1/events'],
         ['GET', `/api/v1/events/${id}`],
         ['GET', '/api/v1/deliveries'],
@@ -116,8 +135,11 @@ describe('API-key auth and tenant isolation', () => {
         expect(response.statusCode, `${method} ${url}`).toBe(401);
         expect(response.json<ErrorResponse>().error.code).toBe('UNAUTHORIZED');
       }
-      // The guard ran before any handler: the replay-dead call created nothing.
+      // The guard ran before any handler: the replay-dead call created nothing, and the
+      // deletes deleted nothing.
       expect(await t.prisma.delivery.count({ where: { tenantId: tenantB.id } })).toBe(0);
+      expect(await t.prisma.source.count({ where: { id: sourceB.id } })).toBe(1);
+      expect(await t.prisma.destination.count({ where: { id: destinationB.id } })).toBe(1);
     });
 
     it('/in, /health and /ready need no API key', async () => {
@@ -160,7 +182,7 @@ describe('API-key auth and tenant isolation', () => {
       expect(dump).not.toContain(secretPart);
     });
 
-    it('SEC-ENC-06 no column contains the plaintext secret of a source or a destination (rows written the way the seed does; the create endpoints are Day 3)', async () => {
+    it('SEC-ENC-06 no column contains the plaintext secret of a source or a destination (rows written the way the seed does; crud.int.test.ts checks rows written by the create endpoints)', async () => {
       expect(sourceB.secret).toMatch(/^whsec_/);
       const dump = await dumpTenant(tenantB.id);
 
@@ -172,7 +194,7 @@ describe('API-key auth and tenant isolation', () => {
       }
     });
 
-    it('SEC-ENC-07 AC12.4 no list or get endpoint built so far returns a secret, a hash or an encrypted column', async () => {
+    it('SEC-ENC-07 AC12.4 no list or get endpoint returns a secret, a hash or an encrypted column', async () => {
       const event = await tenantB.createEvent(sourceB, {
         headers: { 'content-type': 'application/json', 'webhook-signature': '[redacted]' },
       });
@@ -185,6 +207,14 @@ describe('API-key auth and tenant isolation', () => {
         '/api/v1/deliveries',
         `/api/v1/deliveries/${delivery.id}`,
         `/api/v1/deliveries/${delivery.id}/attempts`,
+        '/api/v1/sources',
+        `/api/v1/sources/${sourceB.id}`,
+        '/api/v1/destinations',
+        `/api/v1/destinations/${destinationB.id}`,
+        '/api/v1/connections',
+        `/api/v1/connections/${destinationB.connectionId}`,
+        '/api/v1/metrics/summary',
+        '/api/v1/metrics/timeseries',
       ];
 
       for (const url of urls) {
@@ -272,6 +302,74 @@ describe('API-key auth and tenant isolation', () => {
       // The owner gets them.
       expect((await get(`/api/v1/events/${event.id}`, keyB.headers)).statusCode).toBe(200);
       expect((await get(`/api/v1/deliveries/${delivery.id}`, keyB.headers)).statusCode).toBe(200);
+    });
+
+    it('AC12.2 SEC-AUTH-02 tenant A’s key cannot read, update, delete or rotate tenant B’s sources, destinations and connections', async () => {
+      const routing = async () =>
+        JSON.stringify(
+          await Promise.all([
+            t.prisma.source.findMany({ where: { tenantId: tenantB.id }, orderBy: { id: 'asc' } }),
+            t.prisma.destination.findMany({
+              where: { tenantId: tenantB.id },
+              orderBy: { id: 'asc' },
+            }),
+            t.prisma.connection.findMany({
+              where: { tenantId: tenantB.id },
+              orderBy: { id: 'asc' },
+            }),
+          ]),
+        );
+      const before = await routing();
+      const requests: Array<['GET' | 'POST' | 'PATCH' | 'DELETE', string, unknown?]> = [
+        ['GET', `/api/v1/sources/${sourceB.id}`],
+        ['PATCH', `/api/v1/sources/${sourceB.id}`, { name: 'Taken over' }],
+        ['DELETE', `/api/v1/sources/${sourceB.id}`],
+        ['GET', `/api/v1/destinations/${destinationB.id}`],
+        ['PATCH', `/api/v1/destinations/${destinationB.id}`, { enabled: false }],
+        ['DELETE', `/api/v1/destinations/${destinationB.id}`],
+        ['POST', `/api/v1/destinations/${destinationB.id}/rotate-secret`],
+        ['GET', `/api/v1/connections/${destinationB.connectionId}`],
+        ['PATCH', `/api/v1/connections/${destinationB.connectionId}`, { enabled: false }],
+        ['DELETE', `/api/v1/connections/${destinationB.connectionId}`],
+      ];
+
+      for (const [method, url, payload] of requests) {
+        const asA = await t.app.inject({
+          method,
+          url,
+          headers: keyA.headers,
+          ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
+        });
+        expect(asA.statusCode, `${method} ${url} as tenant A`).toBe(404);
+        expect(asA.json<ErrorResponse>().error.code).toBe('NOT_FOUND');
+      }
+
+      // A cannot route its own events to B's destination, or B's events to its own.
+      const sourceA = await tenantA.addSource();
+      const destinationA = await tenantA.addDestination(sourceA);
+      for (const [sourceId, destinationId] of [
+        [sourceA.id, destinationB.id],
+        [sourceB.id, destinationA.id],
+      ]) {
+        const response = await t.app.inject({
+          method: 'POST',
+          url: '/api/v1/connections',
+          headers: keyA.headers,
+          payload: { name: 'Cross-tenant', sourceId, destinationId },
+        });
+        expect(response.statusCode).toBe(404);
+      }
+
+      // Nothing of B's changed.
+      expect(await routing()).toBe(before);
+      // And A's lists do not show B's rows.
+      for (const resource of ['sources', 'destinations', 'connections']) {
+        const list = await get(`/api/v1/${resource}`, keyA.headers);
+        const ids = list.json<{ data: Array<{ id: string }> }>().data.map((row) => row.id);
+        expect(ids).not.toContain(sourceB.id);
+        expect(ids).not.toContain(destinationB.id);
+        expect(ids).not.toContain(destinationB.connectionId);
+      }
     });
 
     it('AC12.2 lists only contain the caller’s rows, and another tenant’s id as a filter matches nothing', async () => {

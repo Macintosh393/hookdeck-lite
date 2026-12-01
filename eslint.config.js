@@ -17,6 +17,8 @@ export default tseslint.config(
       '**/.turbo/**',
       '**/node_modules/**',
       'packages/database/src/generated/**',
+      'apps/web/.next/**',
+      'apps/web/next-env.d.ts',
     ],
   },
   js.configs.recommended,
@@ -79,6 +81,26 @@ export default tseslint.config(
           message: 'packages/core must not import database.',
         },
       ]),
+    },
+  },
+  {
+    // The dashboard runs in the browser and talks to the api over HTTP only.
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': forbidImports([
+        {
+          group: ['@hdl/core', '@hdl/core/*', '@hdl/database', '@hdl/database/*'],
+          message: 'apps/web may import @hdl/shared only (docs/ARCHITECTURE.md#components).',
+        },
+      ]),
+      // Payloads and response bodies come from strangers. They are rendered as text, never as HTML.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: 'Render payloads as text. Injecting HTML would expose the API key to XSS.',
+        },
+      ],
     },
   },
 );

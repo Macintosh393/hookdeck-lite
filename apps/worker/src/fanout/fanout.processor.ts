@@ -3,28 +3,9 @@
 // The numbered steps are the ones in docs/QUEUES.md#fan-out-processor (sequence diagram 2).
 import { enqueueDeliveries, publishStreamMessage } from '@hdl/core';
 import type { FanoutJobData, Job, Logger } from '@hdl/core';
-import { evaluateFilter, parseFilter } from '@hdl/shared';
+import { buildFilterInput, testFilter } from '@hdl/shared';
 import type { FilterInput } from '@hdl/shared';
 import type { WorkerContext } from '../context.js';
-
-/** The stored request in the shape the filter engine evaluates. */
-export function buildFilterInput(event: {
-  body: string;
-  headers: unknown;
-  query: unknown;
-}): FilterInput {
-  const asRecord = <T>(value: unknown): Record<string, T> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? (value as Record<string, T>)
-      : {};
-  return {
-    // Ingestion only accepts valid JSON, so this cannot throw for a stored event. If it ever
-    // does, the job fails and is retried like any other bug (the "poison payload" case).
-    body: JSON.parse(event.body) as unknown,
-    headers: asRecord<string>(event.headers),
-    query: asRecord<string | string[]>(event.query),
-  };
-}
 
 /**
  * True when the event should go through this connection. Never throws (AC6.3): a stored filter
@@ -36,17 +17,17 @@ export function connectionMatches(
   input: FilterInput,
   log: Logger,
 ): boolean {
-  if (connection.filter === null || connection.filter === undefined) return true;
   try {
-    const parsed = parseFilter(connection.filter);
-    if (!parsed.ok) {
+    // The same function the dashboard's filter tester runs (packages/shared/src/filter/match.ts).
+    const result = testFilter(connection.filter, input);
+    if (!result.ok) {
       log.warn(
-        { connectionId: connection.id, issues: parsed.issues },
+        { connectionId: connection.id, issues: result.issues },
         'Stored filter is invalid; treating it as no match',
       );
       return false;
     }
-    return evaluateFilter(parsed.filter, input);
+    return result.matches;
   } catch (error) {
     log.warn(
       { connectionId: connection.id, err: error instanceof Error ? error.message : String(error) },
@@ -74,7 +55,9 @@ export async function processFanout(ctx: WorkerContext, job: Job<FanoutJobData>)
     orderBy: { id: 'asc' },
   });
 
-  // 3. Parse the body once, then evaluate each connection's filter against it.
+  // 3. Parse the body once, then evaluate each connection's filter against it. Ingestion only
+  // stores valid JSON, so the parse cannot throw for a stored event. If it ever does, the job
+  // fails and is retried like any other bug (the "poison payload" case).
   const input = buildFilterInput(event);
   const matching = connections.filter((connection) => connectionMatches(connection, input, log));
   const deliveryCount = matching.length;

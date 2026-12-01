@@ -3,12 +3,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectionCreateSchema,
+  connectionListQuerySchema,
   connectionUpdateSchema,
   deliveryListQuerySchema,
   destinationCreateSchema,
   destinationUpdateSchema,
   eventListQuerySchema,
   listQuerySchema,
+  metricsQuerySchema,
   sourceCreateSchema,
   sourceUpdateSchema,
   validateInput,
@@ -305,6 +307,31 @@ describe('deliveryListQuerySchema', () => {
     [{ eventId: '' }, 'empty eventId'],
   ])('rejects %j (%s)', (value, _reason) => {
     expect(deliveryListQuerySchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe('connectionListQuerySchema', () => {
+  it('accepts the filters of GET /api/v1/connections', () => {
+    expect(
+      connectionListQuerySchema.parse({ sourceId: SOURCE_ID, destinationId: DESTINATION_ID }),
+    ).toEqual({ limit: 50, sourceId: SOURCE_ID, destinationId: DESTINATION_ID });
+  });
+
+  it('rejects a sourceId that is not a UUID', () => {
+    expect(connectionListQuerySchema.safeParse({ sourceId: 'x' }).success).toBe(false);
+  });
+});
+
+describe('metricsQuerySchema', () => {
+  it('defaults the window to 24h and accepts 1h, 24h and 7d', () => {
+    expect(metricsQuerySchema.parse({})).toEqual({ window: '24h' });
+    for (const window of ['1h', '24h', '7d']) {
+      expect(metricsQuerySchema.parse({ window })).toEqual({ window });
+    }
+  });
+
+  it.each(['2d', '', '1H'])('rejects the window %j', (window) => {
+    expect(metricsQuerySchema.safeParse({ window }).success).toBe(false);
   });
 });
 

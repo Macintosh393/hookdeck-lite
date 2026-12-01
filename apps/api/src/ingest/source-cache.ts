@@ -38,6 +38,11 @@ interface CacheEntry {
 @Injectable()
 export class SourceCache {
   private readonly entries = new Map<string, CacheEntry>();
+  /**
+   * Bumped by invalidate() and clear(). A load that was running across a bump may have read the
+   * row from before the change, so its result is used for that request but not cached.
+   */
+  private generation = 0;
 
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
@@ -54,19 +59,32 @@ export class SourceCache {
     const cached = this.entries.get(slug);
     if (cached && cached.expiresAtMs > nowMs) return cached.source;
 
+    const generation = this.generation;
     const source = await this.load(slug);
     // Unknown slugs are not cached: anyone can invent slugs, and each would take memory.
     if (source === null) {
       this.entries.delete(slug);
       return null;
     }
-    this.entries.set(slug, { source, expiresAtMs: nowMs + SOURCE_CACHE_TTL_MS });
+    if (generation === this.generation) {
+      this.entries.set(slug, { source, expiresAtMs: nowMs + SOURCE_CACHE_TTL_MS });
+    }
     return source;
   }
 
   /** Forgets everything. Tests call it after changing a source directly in the database. */
   clear(): void {
+    this.generation += 1;
     this.entries.clear();
+  }
+
+  /**
+   * Forgets one slug. The source endpoints call it after an update or delete, so this process
+   * sees the change at once. Other api instances still wait for their TTL (at most 30 s).
+   */
+  invalidate(slug: string): void {
+    this.generation += 1;
+    this.entries.delete(slug);
   }
 
   private async load(slug: string): Promise<CachedSource | null> {

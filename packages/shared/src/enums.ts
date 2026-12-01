@@ -49,6 +49,10 @@ export const API_ERROR_CODES = [
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
+/** The `window` of the metrics endpoints, ending now. */
+export const METRICS_WINDOWS = ['1h', '24h', '7d'] as const;
+export type MetricsWindow = (typeof METRICS_WINDOWS)[number];
+
 export const STREAM_MESSAGE_TYPES = [
   'event.received',
   'event.fanned_out',

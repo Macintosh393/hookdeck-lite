@@ -6,6 +6,8 @@
 //   --secret <whsec>   the source's secret; if omitted it is read from the database and decrypted
 //   --same-id          reuse the previous webhook id, so the api answers "duplicate"
 //   --bad-signature    send a wrong signature, so the api answers 401
+//   --type <type>      the event's `type` (default: order.created), to try connection filters
+//   --amount <n>       the event's `data.amount` (default: 250), to try connection filters
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -30,8 +32,13 @@ const { values: flags } = parseArgs({
     secret: { type: 'string' },
     'same-id': { type: 'boolean', default: false },
     'bad-signature': { type: 'boolean', default: false },
+    type: { type: 'string', default: 'order.created' },
+    amount: { type: 'string', default: '250' },
   },
 });
+
+const amount = Number(flags.amount);
+if (!Number.isFinite(amount)) throw new Error('--amount must be a number');
 
 loadDotEnvFile(repoRoot);
 const env = parseEnv();
@@ -73,9 +80,9 @@ async function main(): Promise<void> {
 
   // The body is built once, as a string. The same bytes are signed and sent.
   const body = JSON.stringify({
-    type: 'order.created',
+    type: flags.type,
     timestamp: new Date().toISOString(),
-    data: { id: `ord_${randomUUID().slice(0, 8)}`, amount: 250, currency: 'EUR' },
+    data: { id: `ord_${randomUUID().slice(0, 8)}`, amount, currency: 'EUR' },
   });
 
   const signature = flags['bad-signature']
