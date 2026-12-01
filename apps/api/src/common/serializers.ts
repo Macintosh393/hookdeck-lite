@@ -1,19 +1,28 @@
 // Turns database rows into the JSON shapes of docs/api/openapi.yaml. Every response of the
 // management API goes through one of these, so a column that is not listed here (tenantId, an
-// encrypted secret, updatedAt) cannot leak into a response by accident.
+// encrypted secret) cannot leak into a response by accident.
 import type {
+  Connection as ConnectionRow,
   Delivery as DeliveryRow,
   DeliveryAttempt as AttemptRow,
+  Destination as DestinationRow,
   Event as EventRow,
+  Source as SourceRow,
 } from '@hdl/database';
+import { verificationConfigSchema, VERIFICATION_MODES } from '@hdl/shared';
 import type {
   AttemptErrorCode,
+  Connection,
   DeadReason,
   Delivery,
   DeliveryAttempt,
   DeliveryDetail,
+  Destination,
   Event,
   EventDetail,
+  Source,
+  VerificationConfig,
+  VerificationMode,
 } from '@hdl/shared';
 
 const iso = (date: Date): string => date.toISOString();
@@ -114,4 +123,63 @@ export function toDeliveryAttempt(row: AttemptRow): DeliveryAttempt {
 
 export function toDeliveryDetail(row: DeliveryRow & { attempts: AttemptRow[] }): DeliveryDetail {
   return { ...toDelivery(row), attempts: row.attempts.map(toDeliveryAttempt) };
+}
+
+function toVerificationMode(value: string): VerificationMode {
+  return (VERIFICATION_MODES as readonly string[]).includes(value)
+    ? (value as VerificationMode)
+    : 'none';
+}
+
+/**
+ * The stored settings of a source's mode. The `verificationMode` column is the authority on the
+ * mode (as in ingest/source-cache.ts); the JSON column holds that mode's settings.
+ */
+export function storedVerificationConfig(row: SourceRow): VerificationConfig {
+  const stored = asRecord<unknown>(row.verificationConfig);
+  const parsed = verificationConfigSchema.safeParse({ ...stored, mode: row.verificationMode });
+  // A row written by hand with broken settings still lists; ingestion refuses it with a 500.
+  return parsed.success ? parsed.data : ({ mode: row.verificationMode } as VerificationConfig);
+}
+
+/** `secretEnc` is never part of a response: only whether there is one. */
+export function toSource(row: SourceRow): Source {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    enabled: row.enabled,
+    verificationMode: toVerificationMode(row.verificationMode),
+    verificationConfig: storedVerificationConfig(row),
+    dedupeHeader: row.dedupeHeader,
+    hasSecret: row.secretEnc !== null,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+/** `signingSecretEnc` is never part of a response. Create and rotate add the plaintext once. */
+export function toDestination(row: DestinationRow): Destination {
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    enabled: row.enabled,
+    disabledReason: row.disabledReason,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+export function toConnection(row: ConnectionRow): Connection {
+  return {
+    id: row.id,
+    name: row.name,
+    sourceId: row.sourceId,
+    destinationId: row.destinationId,
+    enabled: row.enabled,
+    filter: row.filter ?? null,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
 }

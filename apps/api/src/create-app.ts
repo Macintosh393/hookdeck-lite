@@ -9,13 +9,17 @@ import type { Env, Logger } from '@hdl/core';
 import { LogController } from 'fastify';
 import { AppModule } from './app.module.js';
 import { PinoNestLogger } from './common/nest-logger.js';
+import { MANAGEMENT_MAX_BODY_BYTES, MANAGEMENT_PREFIX } from './common/limits.js';
 import { assignRequestId, REQUEST_ID_HEADER } from './common/request-id.js';
+import { DEFAULT_STREAM_KEEPALIVE_MS } from './stream/stream-hub.js';
 
 export interface CreateAppOptions {
   /** Tests pass a logger that writes to memory. Default: stdout, pretty in development. */
   logger?: Logger;
   /** How long startup waits for Redis before carrying on without it. Default: 2 seconds. */
   redisReadyTimeoutMs?: number;
+  /** Period of the SSE keep-alive comment. Default: 15 seconds. Tests shorten it. */
+  streamKeepAliveMs?: number;
 }
 
 export async function createApp(
@@ -37,7 +41,10 @@ export async function createApp(
   });
 
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.forRoot(env, logger, { redisReadyTimeoutMs: options.redisReadyTimeoutMs ?? 2000 }),
+    AppModule.forRoot(env, logger, {
+      redisReadyTimeoutMs: options.redisReadyTimeoutMs ?? 2000,
+      streamKeepAliveMs: options.streamKeepAliveMs ?? DEFAULT_STREAM_KEEPALIVE_MS,
+    }),
     adapter,
     {
       // Keeps the untouched request bytes on `request.rawBody`. Signature verification needs
@@ -48,14 +55,20 @@ export async function createApp(
     },
   );
 
+  const fastify = app.getHttpAdapter().getInstance();
+
+  // The management API takes small JSON bodies (docs/SECURITY.md#input-limits), so its routes get
+  // a lower limit than ingestion. onRoute runs as each route is registered, which happens in
+  // app.init() below, so the hook must be added before that.
+  fastify.addHook('onRoute', (route) => {
+    if (route.url.startsWith(MANAGEMENT_PREFIX)) route.bodyLimit = MANAGEMENT_MAX_BODY_BYTES;
+  });
+
   // Send the request id back on every response, including error responses.
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .addHook('onRequest', (request, reply, done) => {
-      void reply.header(REQUEST_ID_HEADER, request.id);
-      done();
-    });
+  fastify.addHook('onRequest', (request, reply, done) => {
+    void reply.header(REQUEST_ID_HEADER, request.id);
+    done();
+  });
 
   // Re-registers the JSON parser with our body limit. A larger body is answered with 413.
   app.useBodyParser('application/json', { bodyLimit: env.INGEST_MAX_BODY_BYTES });

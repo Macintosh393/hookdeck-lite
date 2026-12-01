@@ -20,6 +20,7 @@ import type { DeliveryQueue, Env, FanoutQueue, Logger } from '@hdl/core';
 import type { Delivery, DeliveryAttempt, Event, Prisma, PrismaClient } from '@hdl/database';
 import type { VerificationConfig } from '@hdl/shared';
 import { createApp } from '../src/create-app.js';
+import type { CreateAppOptions } from '../src/create-app.js';
 import { DeliveryProducer } from '../src/infrastructure/delivery-producer.js';
 import { FanoutProducer } from '../src/infrastructure/fanout-producer.js';
 import { PRISMA } from '../src/tokens.js';
@@ -47,7 +48,7 @@ export interface TestApp {
 
 export async function createTestApp(
   overrides: Record<string, string> = {},
-  options: { logger?: Logger; redisReadyTimeoutMs?: number } = {},
+  options: CreateAppOptions = {},
 ): Promise<TestApp> {
   const env = testEnv(overrides);
   const app = await createApp(env, options);
@@ -335,7 +336,7 @@ export function captureLogger() {
       callback();
     },
   });
-  const logger = createLogger({ level: 'info', name: 'api', destination });
+  const logger: Logger = createLogger({ level: 'info', name: 'api', destination });
   return {
     logger,
     raw: () => chunks.join(''),

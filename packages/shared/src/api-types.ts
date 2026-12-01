@@ -164,3 +164,48 @@ export interface BulkReplayResponse {
   replayedCount: number;
   hasMore: boolean;
 }
+
+/**
+ * Response of `POST /api/v1/sources`. `secret` is present only when the server generated it
+ * (standard-webhooks with no secret sent): the one time a generated secret can be read.
+ */
+export interface SourceCreated extends Source {
+  secret?: string;
+}
+
+export interface MetricsTimeWindow {
+  from: string;
+  to: string;
+}
+
+/** Percentiles in milliseconds. Null when there was nothing to measure in the window. */
+export interface Percentiles {
+  p50: number | null;
+  p95: number | null;
+}
+
+export interface MetricsSummary {
+  window: MetricsTimeWindow;
+  eventsReceived: number;
+  deliveries: {
+    /** Completed in the window. */
+    succeeded: number;
+    /** Completed in the window. */
+    dead: number;
+    /** Current count, not windowed. */
+    pending: number;
+    /** Current count, not windowed. */
+    retrying: number;
+  };
+  /** succeeded / (succeeded + dead). Null when nothing completed in the window. */
+  successRate: number | null;
+  attemptLatencyMs: Percentiles;
+  endToEndLatencyMs: Percentiles;
+}
+
+export interface MetricsTimeseries {
+  window: MetricsTimeWindow;
+  bucketSeconds: number;
+  /** One point per bucket that has data, oldest first. */
+  points: Array<{ bucket: string; succeeded: number; dead: number }>;
+}

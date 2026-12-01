@@ -193,8 +193,8 @@ paths:
       summary: Create a source
       description: |
         The slug is generated from the name plus a random suffix. If `secret` is omitted in
-        `standard-webhooks` mode, one is generated. The secret is never returned by any endpoint;
-        keep the value you send.
+        `standard-webhooks` mode, one is generated and returned as `secret` in this response only;
+        give it to the webhook provider. A secret you send is never returned by any endpoint; keep it.
       requestBody:
         required: true
         content:
@@ -220,10 +220,10 @@ paths:
                   dedupeHeader: x-github-delivery
       responses:
         '201':
-          description: Created.
+          description: Created. `secret` is present only when the server generated it.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Source' }
+              schema: { $ref: '#/components/schemas/SourceCreated' }
               example:
                 id: 019a7b10-0000-7000-8000-000000000010
                 name: Stripe (test)
@@ -982,7 +982,10 @@ paths:
         Message types: `event.received`, `event.fanned_out`, `delivery.created`, `delivery.attempted`.
         Payloads are the `StreamMessage` type in docs/QUEUES.md.
 
-        Messages are not stored. After a reconnect, refetch lists over REST. `Last-Event-ID` is not supported.
+        Each message also has an `id:` line, a per-connection counter that the framework adds. It cannot
+        be used to resume: messages are not stored. After a reconnect, refetch lists over REST.
+        `Last-Event-ID` is not supported. A `503 SERVICE_UNAVAILABLE` means Redis did not confirm the
+        subscription in time; retry with backoff.
         Browsers must use `fetch` with a stream reader, because `EventSource` cannot send the Authorization header.
       responses:
         '200':
@@ -999,6 +1002,13 @@ paths:
                 event: delivery.attempted
                 data: {"type":"delivery.attempted","at":"2026-11-12T10:00:00.300Z","data":{"deliveryId":"019a7b2e-7000-7000-8000-000000000040","eventId":"019a7b2e-6c1f-7a3b-9d4e-2f1a8c5b7e90","destinationId":"019a7b20-0000-7000-8000-000000000020","attemptNumber":1,"outcome":"RETRYABLE_FAILURE","statusCode":503,"errorCode":"HTTP_ERROR","durationMs":95,"status":"RETRYING","nextAttemptAt":"2026-11-12T10:00:20.300Z"}}
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: Redis did not confirm the subscription in time. No stream is opened.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: SERVICE_UNAVAILABLE, message: The live stream is temporarily unavailable., requestId: req_50 }
 
   /health:
     get:
@@ -1256,6 +1266,14 @@ components:
         hasSecret: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    SourceCreated:
+      allOf:
+        - $ref: '#/components/schemas/Source'
+        - type: object
+          properties:
+            secret:
+              type: string
+              description: 'Only when the server generated the secret (standard-webhooks, none sent): whsec_ + base64 of 32 bytes. Shown once.'
     SourceCreate:
       type: object
       required: [name, verificationMode]

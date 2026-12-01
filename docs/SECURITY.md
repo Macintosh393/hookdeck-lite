@@ -362,8 +362,10 @@ return {1, 0}                             -- allowed
 | Outbound response read | `DELIVERY_MAX_RESPONSE_BYTES` (16 KiB) | truncated, flag set |
 | SSE queued data per client | NestJS default (about 4 million characters), then the connection is dropped | client reconnects |
 
-All management request bodies are validated with Zod schemas from `packages/shared`, through NestJS 12's
-`StandardSchemaValidationPipe`. Unknown keys are rejected (`z.strictObject`).
+All management request bodies and query strings are validated with Zod schemas from `packages/shared`,
+by `parseOrThrow` in `apps/api/src/common/validation.ts`, which turns Zod issues into the `details` of a
+`400 VALIDATION_ERROR`. Unknown keys are rejected (`z.strictObject`). The 64 KiB limit is a per-route
+Fastify `bodyLimit` on every `/api/v1` route (`apps/api/src/create-app.ts`).
 
 CORS: only origins in `CORS_ORIGINS`. On Fastify the allowed methods must be listed explicitly
 (`GET, HEAD, POST, PATCH, DELETE`), because the default omits `PATCH` and `DELETE`.

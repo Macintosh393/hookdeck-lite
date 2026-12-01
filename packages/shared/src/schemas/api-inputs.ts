@@ -2,7 +2,12 @@
 // The api validates with them; the dashboard uses the inferred types for its forms.
 // Each schema mirrors one of the same name in docs/api/openapi.yaml. Limits: docs/SECURITY.md#input-limits
 import { z } from 'zod';
-import { DELIVERY_STATUSES, EVENT_STATUSES, VERIFICATION_MODES } from '../enums.js';
+import {
+  DELIVERY_STATUSES,
+  EVENT_STATUSES,
+  METRICS_WINDOWS,
+  VERIFICATION_MODES,
+} from '../enums.js';
 import { parseFilter } from '../filter/schema.js';
 import { verificationConfigSchema } from './verification-config.js';
 
@@ -166,6 +171,17 @@ export const deliveryListQuerySchema = listQuerySchema.extend({
   eventId: z.uuid().optional(),
 });
 
+/** `GET /api/v1/connections`: the list query plus its filters. */
+export const connectionListQuerySchema = listQuerySchema.extend({
+  sourceId: z.uuid().optional(),
+  destinationId: z.uuid().optional(),
+});
+
+/** `GET /api/v1/metrics/summary` and `/timeseries`: the window ending now. */
+export const metricsQuerySchema = z.object({
+  window: z.enum(METRICS_WINDOWS).default('24h'),
+});
+
 // --- Validation helper -------------------------------------------------------------------------
 
 /** Any of the schemas in this file. Lets the api name the type without depending on zod itself. */
@@ -205,3 +221,5 @@ export type ConnectionUpdateInput = z.infer<typeof connectionUpdateSchema>;
 export type ListQuery = z.infer<typeof listQuerySchema>;
 export type EventListQuery = z.infer<typeof eventListQuerySchema>;
 export type DeliveryListQuery = z.infer<typeof deliveryListQuerySchema>;
+export type ConnectionListQuery = z.infer<typeof connectionListQuerySchema>;
+export type MetricsQuery = z.infer<typeof metricsQuerySchema>;

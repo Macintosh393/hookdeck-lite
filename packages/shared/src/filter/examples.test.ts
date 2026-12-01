@@ -3,6 +3,7 @@
 // through parseFilter first, so the examples prove validation and evaluation agree.
 import { describe, expect, it } from 'vitest';
 import { evaluateFilter } from './evaluate.js';
+import { buildFilterInput, testFilter } from './match.js';
 import { parseFilter } from './schema.js';
 import type { FilterInput } from './types.js';
 
@@ -147,6 +148,28 @@ describe('FILTER-RULES.md examples (AC6.1)', () => {
       it.each(example.doesNotMatch)('does not match %j', (sample) => {
         if (!parsed.ok) throw new Error('filter did not parse');
         expect(evaluateFilter(parsed.filter, toInput(sample))).toBe(false);
+      });
+
+      // The dashboard's filter tester and the worker's fan-out both call testFilter on a
+      // request rebuilt from its stored text. Same function, same answers (Day 3 criterion).
+      it('gives the same answers through testFilter on the stored request', () => {
+        const viaStoredRequest = (sample: Sample) =>
+          testFilter(
+            example.filter,
+            sample.body === undefined
+              ? toInput(sample)
+              : buildFilterInput({
+                  body: JSON.stringify(sample.body),
+                  headers: sample.headers ?? {},
+                  query: sample.query ?? {},
+                }),
+          );
+        for (const sample of example.matches) {
+          expect(viaStoredRequest(sample)).toEqual({ ok: true, matches: true });
+        }
+        for (const sample of example.doesNotMatch) {
+          expect(viaStoredRequest(sample)).toEqual({ ok: true, matches: false });
+        }
       });
     });
   }

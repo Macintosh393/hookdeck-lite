@@ -69,6 +69,14 @@ export class SourceCache {
     this.entries.clear();
   }
 
+  /**
+   * Forgets one slug. The source endpoints call it after an update or delete, so this process
+   * sees the change at once. Other api instances still wait for their TTL (at most 30 s).
+   */
+  invalidate(slug: string): void {
+    this.entries.delete(slug);
+  }
+
   private async load(slug: string): Promise<CachedSource | null> {
     const row = await this.prisma.source
       .findUnique({
