@@ -10,3 +10,5 @@ packages/database/prisma/migrations
 *.md
 docs
 prompts
+.next
+next-env.d.ts

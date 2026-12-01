@@ -17,3 +17,7 @@ packages/database/src/generated/
 
 .DS_Store
 Thumbs.db
+
+# Next.js build output and the type file it generates.
+apps/web/.next/
+apps/web/next-env.d.ts
