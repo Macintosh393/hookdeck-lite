@@ -108,7 +108,7 @@ Run everything from the repository root. All of them work the same in PowerShell
 | `pnpm db:migrate:dev` | Create a new migration after editing `schema.prisma` (`prisma migrate dev`; interactive) |
 | `pnpm db:seed` | Create the demo tenant, source, destination, connection and API key. Safe to run again |
 | `pnpm db:studio` | Open Prisma Studio to look at the tables |
-| `pnpm dev` | Build the packages in watch mode and run the api with reload on `http://localhost:3001` |
+| `pnpm dev` | Build the packages in watch mode and run, with reload, the api (`http://localhost:3001`), the worker, and the dashboard (`http://localhost:3000`) |
 | `pnpm build` | Compile every workspace to `dist/` |
 | `pnpm typecheck` | `tsc --noEmit` in every workspace |
 | `pnpm lint` | ESLint in every workspace, including the package-boundary rules |

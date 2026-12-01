@@ -335,3 +335,101 @@ Found on the way:
   Thresholds for `worker` and `api` are enforced on Day 4.
 - A `POST` to a replay endpoint with `Content-Type: application/json` and an empty body is answered
   `400` by Fastify's parser. Send no content type, or `{}`.
+
+## 2026-12-01 — Management API and dashboard (Day 3)
+
+### What was built
+
+- **`apps/api`, the rest of the contract**: `sources/`, `destinations/` and `connections/` (CRUD;
+  rotate-secret; create-time SSRF check with `422`; secrets encrypted and shown once), `metrics/`
+  (summary and time series with the `DATA-MODEL.md` SQL through `$queryRaw`), `stream/` (`GET
+  /api/v1/stream` with `@Sse()`: one shared Redis subscriber, a ping every 15 s, `503` when Redis does
+  not confirm the subscription). `/api/v1` routes get a 64 KiB body limit (`common/limits.ts`).
+- **`packages/shared/src/filter/match.ts`**: `buildFilterInput` and `testFilter`, moved out of the
+  worker so fan-out and the dashboard's filter tester run the same function.
+- **`apps/web`**: Next.js 16 as a client-side app with TanStack Query and Tailwind. `lib/api.ts` (typed
+  client), `lib/auth.tsx` (key screen, `sessionStorage`), `lib/sse-client.ts` and `lib/stream.tsx`
+  (fetch-based SSE, reconnect, invalidation), and the pages: events, event detail with the attempts
+  timeline, live activity, dead letter with replay and replay-all, metrics, sources, destinations,
+  connections, filter tester.
+- **Tests**: `crud.int.test.ts`, `metrics.int.test.ts` (exact rate, percentiles and buckets from known
+  rows), `stream.int.test.ts` (SEC-AUTH-04 and SEC-AUTH-05 over HTTP, NFR5, shared subscription),
+  tenant isolation for every CRUD route in `auth.int.test.ts`. 679 unit and 267 integration tests.
+- **Docs**: [ADR-0020](adr/0020-generated-source-secret-shown-once.md),
+  [ADR-0021](adr/0021-dashboard-stack.md), `openapi.yaml` (`SourceCreated`, the stream's `id:` lines
+  and `503`), `SECURITY.md` (how input is validated). `send-webhook` gained `--type` and `--amount`.
+
+### Concepts it relied on
+
+- **Server-Sent Events and keep-alive.** One long HTTP response in `text/event-stream` format; the
+  server writes `event:`/`data:` blocks as things happen and a `: ping` comment every 15 s so proxies
+  do not close an idle connection. [Server-Sent Events](learning/reliability-patterns.md#server-sent-events)
+- **Reading SSE with `fetch`.** `EventSource` cannot send an `Authorization` header, so the dashboard
+  reads the body as a stream and splits it with `eventsource-parser`. Reconnect, backoff and the
+  "refetch everything after a reconnect" rule are ours to write. [ADR-0011](adr/0011-live-stream.md)
+- **Reference-counted pub/sub.** One Redis connection subscribes to `hdl:stream:{tenantId}` when a
+  tenant's first browser tab connects and unsubscribes when its last one leaves; the tenant comes
+  from the API key, so a tab can only hear its own tenant. [Redis pub/sub](learning/bullmq-101.md#redis-pubsub)
+- **Cache invalidation as the live-update mechanism.** A stream message does not carry the new data;
+  it marks TanStack Query keys stale, and the visible queries refetch from Postgres.
+  [ADR-0021](adr/0021-dashboard-stack.md)
+- **Ordered-set aggregates.** `percentile_cont(0.95) WITHIN GROUP (ORDER BY "durationMs")` sorts the
+  group and interpolates, so p95 of 10, 20, 30, 40 ms is 38.5 ms, not one of the values.
+  [metrics queries](DATA-MODEL.md#dashboard-metrics-queries)
+
+### Gotchas found during implementation
+
+- **NestJS 12 `@Sse()` works on Fastify, CORS headers included.** It copies the reply's headers
+  (CORS, `x-request-id`) onto the raw response, supports comment-only messages for the ping, and hands
+  an async handler an `AbortSignal` (`@SseSignal()`) that fires on every way the stream ends. It also
+  adds an `id:` line to each message; `openapi.yaml` now says so.
+- **The headers go out with the first message.** `fetch()` waits for them, so the stream sends one
+  ping immediately instead of after 15 s.
+- **ioredis 6 never settles a command that waits for a reconnect, even after `disconnect()`.** With
+  Redis down, `disconnect()` during the reconnect wait clears the timer but leaves the status at
+  `reconnecting` and the queued `UNSUBSCRIBE` pending forever, so `app.close()` hung. Shutdown now
+  gives the unsubscribe one second.
+- **A server that generates a secret must show it.** `openapi.yaml` said a generated source secret is
+  never returned, which made it unusable. It is now returned once ([ADR-0020](adr/0020-generated-source-secret-shown-once.md)).
+  A non-`whsec_` secret for `standard-webhooks` used to be accepted and fail every webhook with `500`;
+  it is now a `400`.
+- **`null` in a Prisma `Json?` column needs `Prisma.DbNull`.** A plain `null` does not type-check,
+  because Prisma cannot tell SQL `NULL` from the JSON value `null`.
+- **`$queryRaw` returns `bigint` for `count(*)` and `Decimal` for `numeric`.** The queries cast with
+  `::int` and `::float8` so the response has plain numbers.
+- **The body limit is per route.** Fastify's `onRoute` hook sets `bodyLimit` on `/api/v1` routes as
+  NestJS registers them, so the hook must be added before `app.init()`.
+- **Next.js reads `.env` from `apps/web`, not from the repository root**, and pages may export only
+  what Next.js expects (a helper exported from a page breaks the build), so shared helpers live in `src/lib`.
+
+### Questions I should be able to answer
+
+- **Why does the browser read the stream with `fetch` instead of `EventSource`?** `EventSource` cannot
+  send headers, and putting the API key in the URL leaks it into logs and history. `fetch` sends the
+  header and gives us the body as a stream.
+- **What happens to stream messages while a tab is reconnecting?** They are lost: pub/sub keeps
+  nothing. On reconnect the dashboard refetches every query, and Postgres has the truth.
+- **How is one tenant kept from hearing another's stream?** The channel name contains the tenant id
+  and the tenant id comes from the API key, never from the request. A test opens two tenants' streams
+  and checks each sees only its own messages.
+- **Why is the success rate computed over completed deliveries only?** `PENDING` and `RETRYING`
+  deliveries have no outcome yet; counting them would make the rate drop during every retry storm.
+- **Why does a connection create check that the source and destination belong to the caller?**
+  Otherwise a tenant could route its events to another tenant's destination by guessing an id.
+- **What does the `422` on a destination URL protect, if the worker checks again anyway?** It
+  catches mistakes early. The worker's check is the one that matters, because DNS can change.
+
+### Deviations and follow-ups
+
+- Nothing from the cut list was cut.
+- Verified in a real browser against the running api, worker and mock receiver, with the demo backoff
+  profile: key screen; a new event appeared in the list 1.8 s after starting `pnpm send-webhook`
+  (script start-up included); attempts timeline; failing receiver → `RETRYING` → `DEAD` → Replay →
+  new delivery `SUCCEEDED`; destination and connection created in the UI; an invalid filter shown
+  inline with paths; the filter tester's "match" on a stored event; matching (250) and non-matching
+  (50) webhooks delivered and filtered; metrics page; dead-letter replay-all (0 created, both
+  already replayed); live view; reconnect after restarting the api.
+- Not verified in the browser: rotate-secret, delete buttons, and the filter tester's "paste" mode.
+  The endpoints behind them have integration tests.
+- The dashboard has no automated tests, as TESTING.md assigns (coverage target: none).
+- ADR-0020 and ADR-0021 are `Proposed`.

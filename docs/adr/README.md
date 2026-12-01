@@ -25,6 +25,7 @@ Template: [0000-template.md](0000-template.md). The rule for when to write one i
 | [0018](0018-seed-script-imports-core.md) | The seed script may import `@hdl/core` | Accepted |
 | [0019](0019-pin-ipv4-first.md) | Pin the IPv4 address of a dual-stack destination | Proposed |
 | [0020](0020-generated-source-secret-shown-once.md) | A generated source secret is returned once, on create | Proposed |
+| [0021](0021-dashboard-stack.md) | Dashboard stack: client-side Next.js, TanStack Query, Tailwind, SVG charts | Proposed |
 
 `Proposed` means the human lead has not confirmed it yet. See
 [PLAN.md](../PLAN.md#open-questions-for-the-human-lead).
