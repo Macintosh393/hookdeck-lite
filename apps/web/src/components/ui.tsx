@@ -16,6 +16,8 @@ const STATUS_STYLES: Record<string, string> = {
   RETRYABLE_FAILURE: 'bg-amber-100 text-amber-800',
   PERMANENT_FAILURE: 'bg-red-100 text-red-800',
   REPLAY: 'bg-violet-100 text-violet-800',
+  ENABLED: 'bg-emerald-100 text-emerald-800',
+  DISABLED: 'bg-slate-200 text-slate-600',
 };
 
 export function StatusBadge({ status }: { status: string }) {
