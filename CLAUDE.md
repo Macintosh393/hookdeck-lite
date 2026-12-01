@@ -114,7 +114,7 @@ Run everything from the repository root. All of them work the same in PowerShell
 | `pnpm lint` | ESLint in every workspace, including the package-boundary rules |
 | `pnpm test` | Unit tests. No Postgres or Redis needed |
 | `pnpm test:integration` | Integration tests against the real Postgres and Redis (uses `.env.test`: database `hookdeck_test`, Redis index 1) |
-| `pnpm send-webhook` | Sign and post a sample webhook to the running api. Flags: `--same-id`, `--bad-signature`, `--source <slug>`, `--url <base>`, `--secret <whsec>` |
+| `pnpm send-webhook` | Sign and post a sample webhook to the running api. Flags: `--same-id`, `--bad-signature`, `--source <slug>`, `--url <base>`, `--secret <whsec>`, `--type <type>`, `--amount <n>` |
 | `pnpm format` / `pnpm format:check` | Prettier |
 
 One workspace only: `pnpm turbo run test --filter=@hdl/core`. One test file:
