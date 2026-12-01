@@ -1,7 +1,7 @@
 // Integration tests for the CRUD endpoints of sources, destinations and connections against the
 // real Postgres: AC12.1 (operations and pagination), AC12.3 (error shape), AC12.4 (no secrets),
 // AC9.1, AC6.2 and SEC-ENC-06, SEC-ENC-07, SEC-SSRF-11 through the HTTP endpoints
-// (docs/PRD.md, docs/SECURITY.md#security-test-checklist). Tenant isolation: tenancy.int.test.ts.
+// (docs/PRD.md, docs/SECURITY.md#security-test-checklist). Tenant isolation: auth.int.test.ts.
 import { decryptSecret, parseMasterKey, signStandardWebhook } from '@hdl/core';
 import type {
   Connection,
@@ -215,10 +215,31 @@ describe('management CRUD', () => {
         verificationMode: 'standard-webhooks',
         verificationConfig: { mode: 'standard-webhooks' },
         hasSecret: true,
+        // Deduplicates like a new standard-webhooks source (SECURITY.md#deduplication).
+        dedupeHeader: 'webhook-id',
       });
 
       const back = await call('PATCH', url, { verificationMode: 'none' });
-      expect(back.json<Source>()).toMatchObject({ verificationMode: 'none', hasSecret: false });
+      expect(back.json<Source>()).toMatchObject({
+        verificationMode: 'none',
+        hasSecret: false,
+        dedupeHeader: null,
+      });
+    });
+
+    it('a mode switch keeps a dedupe header the user chose', async () => {
+      const created = (
+        await call('POST', '/api/v1/sources', {
+          name: 'Own dedupe header',
+          verificationMode: 'none',
+          dedupeHeader: 'X-Event-Id',
+        })
+      ).json<Source>();
+      const switched = await call('PATCH', `/api/v1/sources/${created.id}`, {
+        verificationMode: 'standard-webhooks',
+        secret: 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw',
+      });
+      expect(switched.json<Source>().dedupeHeader).toBe('x-event-id');
     });
 
     it('rejects an empty update and unknown fields', async () => {

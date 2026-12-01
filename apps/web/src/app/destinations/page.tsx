@@ -43,7 +43,8 @@ function DestinationRow({
   });
   const remove = useMutation({
     mutationFn: () => api.deleteDestination(destination.id),
-    onSuccess: refresh,
+    // The delete cascades to connections and deliveries: every cached list may be stale.
+    onSuccess: () => void queryClient.invalidateQueries(),
   });
 
   return (

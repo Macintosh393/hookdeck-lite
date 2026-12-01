@@ -1,7 +1,7 @@
 'use client';
 // Keeps one live stream open for the whole dashboard and turns its messages into fresh data:
 // each message invalidates the TanStack Query caches it affects, so the visible lists refetch.
-// On reconnect everything is refetched, because pub/sub does not replay what was missed.
+// Each time it opens everything is refetched, because pub/sub does not replay what was missed.
 // Decision: docs/adr/0011-live-stream.md
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -85,16 +85,16 @@ export function StreamProvider({ children }: { children: ReactNode }) {
 
     void (async () => {
       let failures = 0;
-      let openedBefore = false;
       while (!abort.signal.aborted) {
         try {
           await readStream(apiKey, abort.signal, {
             onOpen: () => {
               failures = 0;
               setState((previous) => ({ ...previous, status: 'open' }));
-              // Messages sent while we were away are lost: refetch whatever is on screen.
-              if (openedBefore) void queryClient.invalidateQueries();
-              openedBefore = true;
+              // Messages sent before the stream was open are lost, on a reconnect and on the
+              // first open alike (the page's first fetch can beat the subscription): refetch
+              // whatever is on screen.
+              void queryClient.invalidateQueries();
             },
             onMessage,
           });

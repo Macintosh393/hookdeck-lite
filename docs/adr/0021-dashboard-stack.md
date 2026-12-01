@@ -29,7 +29,8 @@ Versions (in the `catalog:` of `pnpm-workspace.yaml`, checked on the registry on
   No other state library; local form state is `useState`.
 - **The live stream updates the page by invalidating queries, not by patching them.** One stream per
   tab (`src/lib/stream.tsx`). Each message marks the queries it affects as stale (batched over
-  150 ms) and TanStack Query refetches the visible ones. After a reconnect every query is refetched.
+  150 ms) and TanStack Query refetches the visible ones. Each time the stream opens (after a
+  reconnect, and the first time, which a page's first fetch can beat) every query is refetched.
 - **The filter tester runs the worker's code.** `buildFilterInput` and `testFilter` moved from
   `apps/worker` to `packages/shared/src/filter/match.ts`; fan-out and the tester both call them.
 - **Charts are hand-written SVG.** The metrics page has one stacked bar chart; a chart library would

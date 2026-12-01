@@ -364,7 +364,8 @@ return {1, 0}                             -- allowed
 
 All management request bodies and query strings are validated with Zod schemas from `packages/shared`,
 by `parseOrThrow` in `apps/api/src/common/validation.ts`, which turns Zod issues into the `details` of a
-`400 VALIDATION_ERROR`. Unknown keys are rejected (`z.strictObject`). The 64 KiB limit is a per-route
+`400 VALIDATION_ERROR`. Unknown keys in a body are rejected (`z.strictObject`); unknown query parameters
+are ignored (`z.object`), so a cache-busting parameter does not break a request. The 64 KiB limit is a per-route
 Fastify `bodyLimit` on every `/api/v1` route (`apps/api/src/create-app.ts`).
 
 CORS: only origins in `CORS_ORIGINS`. On Fastify the allowed methods must be listed explicitly

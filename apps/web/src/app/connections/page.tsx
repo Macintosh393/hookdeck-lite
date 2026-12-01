@@ -95,7 +95,11 @@ function ConnectionRow({ connection }: { connection: Connection }) {
               <button
                 type="button"
                 className="text-sky-700 hover:underline"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  // Start from the filter as it is now, not as it was when the row first rendered.
+                  setText(filterText(connection.filter));
+                  setEditing(true);
+                }}
               >
                 Edit filter
               </button>

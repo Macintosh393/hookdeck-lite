@@ -32,10 +32,9 @@ export async function readStream(
   signal: AbortSignal,
   callbacks: StreamCallbacks,
 ): Promise<void> {
-  // LEARN: why fetch and not EventSource. The browser's EventSource cannot send headers, so it
-  // cannot send `Authorization: Bearer <key>`; the key would have to go in the URL, where it ends
-  // up in logs and history. fetch can send the header and hands us the body as a stream; we split
-  // it into SSE messages with eventsource-parser. See docs/adr/0011-live-stream.md
+  // LEARN: fetch, not EventSource. EventSource cannot send `Authorization`, so the key would go in
+  // the URL and end up in logs and history. fetch sends the header and streams the body, which
+  // eventsource-parser splits into SSE messages. See docs/adr/0011-live-stream.md
   const silence = new AbortController();
   const response = await fetch(`${API_URL}/api/v1/stream`, {
     headers: { authorization: `Bearer ${apiKey}`, accept: 'text/event-stream' },

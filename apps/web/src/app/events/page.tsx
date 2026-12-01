@@ -20,14 +20,15 @@ export default function EventsPage() {
     status: status || undefined,
   });
 
-  // The ids on screen when this filter's list first loaded. Anything newer arrived live.
+  // The newest id on screen when this filter's list first loaded. Ids are UUID v7, so a greater
+  // id is a newer event: one that arrived live. Older rows from "Load more" are not highlighted.
   const filterKey = `${sourceId}|${status}`;
-  const firstLoad = useRef<{ filterKey: string; ids: Set<string> } | null>(null);
+  const firstLoad = useRef<{ filterKey: string; newestId: string } | null>(null);
   const rows = events.data?.pages.flatMap((page) => page.data) ?? [];
   if (events.data && firstLoad.current?.filterKey !== filterKey) {
-    firstLoad.current = { filterKey, ids: new Set(rows.map((row) => row.id)) };
+    firstLoad.current = { filterKey, newestId: rows[0]?.id ?? '' };
   }
-  const arrivedLive = (id: string) => firstLoad.current !== null && !firstLoad.current.ids.has(id);
+  const arrivedLive = (id: string) => firstLoad.current !== null && id > firstLoad.current.newestId;
 
   return (
     <div>

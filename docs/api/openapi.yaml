@@ -985,7 +985,7 @@ paths:
         Each message also has an `id:` line, a per-connection counter that the framework adds. It cannot
         be used to resume: messages are not stored. After a reconnect, refetch lists over REST.
         `Last-Event-ID` is not supported. A `503 SERVICE_UNAVAILABLE` means Redis did not confirm the
-        subscription in time; retry with backoff.
+        subscription in time, or the api is shutting down; retry with backoff.
         Browsers must use `fetch` with a stream reader, because `EventSource` cannot send the Authorization header.
       responses:
         '200':
@@ -1003,7 +1003,7 @@ paths:
                 data: {"type":"delivery.attempted","at":"2026-11-12T10:00:00.300Z","data":{"deliveryId":"019a7b2e-7000-7000-8000-000000000040","eventId":"019a7b2e-6c1f-7a3b-9d4e-2f1a8c5b7e90","destinationId":"019a7b20-0000-7000-8000-000000000020","attemptNumber":1,"outcome":"RETRYABLE_FAILURE","statusCode":503,"errorCode":"HTTP_ERROR","durationMs":95,"status":"RETRYING","nextAttemptAt":"2026-11-12T10:00:20.300Z"}}
         '401': { $ref: '#/components/responses/Unauthorized' }
         '503':
-          description: Redis did not confirm the subscription in time. No stream is opened.
+          description: Redis did not confirm the subscription in time, or the api is shutting down. No stream is opened.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -1300,7 +1300,10 @@ components:
         verificationMode: { $ref: '#/components/schemas/VerificationMode' }
         verificationConfig: { $ref: '#/components/schemas/VerificationConfig' }
         secret: { type: string, maxLength: 256 }
-        dedupeHeader: { type: [string, 'null'], maxLength: 100 }
+        dedupeHeader:
+          type: [string, 'null']
+          maxLength: 100
+          description: On a verificationMode change without dedupeHeader, a header still at the old mode's default (webhook-id or null) moves to the new mode's default; one you set is kept.
 
     Destination:
       type: object

@@ -74,7 +74,20 @@ async function request<T>(
 
   if (response.status === 204) return undefined as T;
   const text = await response.text();
-  const json: unknown = text === '' ? undefined : JSON.parse(text);
+  let json: unknown;
+  try {
+    json = text === '' ? undefined : JSON.parse(text);
+  } catch {
+    // Not the api's JSON: a proxy's error page, for example. For an error the status still says
+    // what happened; a success we cannot read is an error of its own.
+    if (response.ok) {
+      throw new ApiRequestError(
+        response.status,
+        'INVALID_RESPONSE',
+        'The api answered with non-JSON.',
+      );
+    }
+  }
   if (!response.ok) {
     const error = (json as Partial<ErrorResponse> | undefined)?.error;
     throw new ApiRequestError(

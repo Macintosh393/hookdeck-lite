@@ -10,7 +10,16 @@ import type {
 import { createApiSubscriberConnection, createStreamSubscriber, withTimeout } from '@hdl/core';
 import type { Env, Logger, Redis, StreamSubscriber } from '@hdl/core';
 import type { StreamMessage } from '@hdl/shared';
-import { interval, map, merge, Observable, startWith, Subject, takeUntil } from 'rxjs';
+import {
+  interval,
+  map,
+  merge,
+  Observable,
+  ReplaySubject,
+  startWith,
+  Subject,
+  takeUntil,
+} from 'rxjs';
 import { ApiError } from '../common/api-error.js';
 import { ENV, LOGGER } from '../tokens.js';
 
@@ -21,12 +30,20 @@ export const DEFAULT_STREAM_KEEPALIVE_MS = 15_000;
 /** How long a new client waits for Redis to confirm the SUBSCRIBE before getting a 503. */
 const SUBSCRIBE_TIMEOUT_MS = 2000;
 
+const unavailable = (): ApiError =>
+  new ApiError(503, 'SERVICE_UNAVAILABLE', 'The live stream is temporarily unavailable.');
+
 @Injectable()
 export class StreamHub implements BeforeApplicationShutdown, OnApplicationShutdown {
   private readonly connection: Redis;
   private readonly subscriber: StreamSubscriber;
-  /** Emits once at shutdown: every open stream completes, so its HTTP response ends. */
-  private readonly shuttingDown = new Subject<void>();
+  /**
+   * Emits once at shutdown: every open stream completes, so its HTTP response ends. A
+   * ReplaySubject, so a stream subscribed after shutdown began still sees the signal: takeUntil
+   * ignores a notifier that only completes, and that stream would hold the server open.
+   */
+  private readonly shuttingDown = new ReplaySubject<void>(1);
+  private closing = false;
 
   constructor(
     @Inject(ENV) env: Env,
@@ -50,6 +67,8 @@ export class StreamHub implements BeforeApplicationShutdown, OnApplicationShutdo
    * client disconnects; that is what releases the subscription.
    */
   async open(tenantId: string, signal: AbortSignal): Promise<Observable<MessageEvent>> {
+    // The client retries with backoff and reaches another instance, or this one once restarted.
+    if (this.closing) throw unavailable();
     const messages = new Subject<StreamMessage>();
     const pending = this.subscriber.subscribe(tenantId, (message) => messages.next(message));
 
@@ -63,7 +82,7 @@ export class StreamHub implements BeforeApplicationShutdown, OnApplicationShutdo
         { tenantId, err: error instanceof Error ? error.message : String(error) },
         'Could not subscribe to the live stream',
       );
-      throw new ApiError(503, 'SERVICE_UNAVAILABLE', 'The live stream is temporarily unavailable.');
+      throw unavailable();
     }
 
     // Reference counting lives in the subscriber: the last client of a tenant to leave
@@ -92,6 +111,8 @@ export class StreamHub implements BeforeApplicationShutdown, OnApplicationShutdo
 
   /** Ends every open stream before the HTTP server closes; it would wait for them otherwise. */
   beforeApplicationShutdown(): void {
+    if (this.closing) return;
+    this.closing = true;
     this.shuttingDown.next();
     this.shuttingDown.complete();
   }

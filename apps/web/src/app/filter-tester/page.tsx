@@ -5,7 +5,7 @@
 // Spec: docs/FILTER-RULES.md
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { buildFilterInput, testFilter } from '@hdl/shared';
 import type { FilterInput } from '@hdl/shared';
 import { Card, ErrorNotice, inputClass, labelClass, PageHeader } from '@/components/ui';
@@ -52,16 +52,19 @@ function FilterTester() {
   const [headers, setHeaders] = useState('{ "content-type": "application/json" }');
   const [query, setQuery] = useState('{}');
 
-  // ?connectionId=... (from the connections page) loads that connection's filter once.
+  // ?connectionId=... (from the connections page) loads that connection's filter once. The ref
+  // remembers it was applied, so picking another connection in the dropdown afterwards sticks.
   const connectionId = searchParams.get('connectionId');
   const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
+  const appliedFromUrl = useRef<string | null>(null);
   useEffect(() => {
+    if (connectionId === null || appliedFromUrl.current === connectionId) return;
     const connection = connections.data?.data.find((candidate) => candidate.id === connectionId);
-    if (connection && loadedFrom !== connection.id) {
-      setFilterText(filterToText(connection.filter));
-      setLoadedFrom(connection.id);
-    }
-  }, [connections.data, connectionId, loadedFrom]);
+    if (!connection) return;
+    appliedFromUrl.current = connectionId;
+    setFilterText(filterToText(connection.filter));
+    setLoadedFrom(connection.id);
+  }, [connections.data, connectionId]);
 
   const recentEvents = useQuery({
     queryKey: ['events', 'tester'],

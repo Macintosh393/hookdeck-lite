@@ -108,11 +108,7 @@ export class SourcesService {
       verificationConfig: config,
       secretEnc: secret === null ? null : this.encrypt(tenantId, secret),
       dedupeHeader:
-        input.dedupeHeader !== undefined
-          ? input.dedupeHeader
-          : mode === 'standard-webhooks'
-            ? 'webhook-id'
-            : null,
+        input.dedupeHeader !== undefined ? input.dedupeHeader : defaultDedupeHeader(mode),
     };
 
     // A slug collision is astronomically unlikely, but the unique index decides, not a SELECT.
@@ -173,12 +169,23 @@ export class SourcesService {
       throw invalid('secret', 'secret is required when switching to standard-webhooks');
     }
 
+    // A sent value wins. Otherwise a mode switch carries a default header over to the new mode's
+    // default (so a switch to standard-webhooks deduplicates on webhook-id, as a new source
+    // would), and leaves a header the user chose alone. undefined = leave the stored one.
+    const dedupeHeader: string | null | undefined =
+      input.dedupeHeader !== undefined
+        ? input.dedupeHeader
+        : modeChanged &&
+            row.dedupeHeader === defaultDedupeHeader(row.verificationMode as VerificationMode)
+          ? defaultDedupeHeader(mode)
+          : undefined;
+
     const updated = await this.prisma.source.update({
       where: { id: row.id },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-        ...(input.dedupeHeader !== undefined ? { dedupeHeader: input.dedupeHeader } : {}),
+        ...(dedupeHeader !== undefined ? { dedupeHeader } : {}),
         verificationMode: mode,
         verificationConfig: config,
         ...(secretEnc !== undefined ? { secretEnc } : {}),
@@ -205,6 +212,11 @@ export class SourcesService {
   private encrypt(tenantId: string, secret: string): string {
     return encryptSecret(secret, this.masterKey, { tenantId, purpose: 'source-secret' });
   }
+}
+
+/** The provider's event-id header a mode deduplicates on by default (docs/SECURITY.md#deduplication). */
+function defaultDedupeHeader(mode: VerificationMode): string | null {
+  return mode === 'standard-webhooks' ? 'webhook-id' : null;
 }
 
 /** The settings of the modes that have none of their own. */

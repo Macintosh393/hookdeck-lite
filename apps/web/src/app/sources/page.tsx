@@ -206,7 +206,11 @@ function SourceRow({ source }: { source: Source }) {
     mutationFn: () => api.updateSource(source.id, { enabled: !source.enabled }),
     onSuccess: refresh,
   });
-  const remove = useMutation({ mutationFn: () => api.deleteSource(source.id), onSuccess: refresh });
+  const remove = useMutation({
+    mutationFn: () => api.deleteSource(source.id),
+    // The delete cascades to connections, events and deliveries: every cached list may be stale.
+    onSuccess: () => void queryClient.invalidateQueries(),
+  });
 
   return (
     <tr className="border-b border-slate-100 align-top">

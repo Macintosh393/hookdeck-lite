@@ -68,7 +68,6 @@ describe('GET /api/v1/stream', () => {
     for (const stream of open) stream.close();
     await tenantA.remove();
     await tenantB.remove();
-    // Also proves shutdown ends open streams: close() would hang on a stream left open.
     await t.close();
   });
 
@@ -247,8 +246,8 @@ describe('GET /api/v1/stream', () => {
       { REDIS_URL: `redis://127.0.0.1:${port}` },
       { redisReadyTimeoutMs: 50 },
     );
+    const tenant = await createTenant(down.prisma, down.env);
     try {
-      const tenant = await createTenant(down.prisma, down.env);
       const key = await tenant.addApiKey();
       const response = await down.app.inject({
         method: 'GET',
@@ -258,9 +257,34 @@ describe('GET /api/v1/stream', () => {
       expect(response.statusCode).toBe(503);
       expect(response.headers['content-type']).toContain('application/json');
       expect(response.json<ErrorResponse>().error.code).toBe('SERVICE_UNAVAILABLE');
-      await tenant.remove();
     } finally {
+      await tenant.remove();
       await down.close();
+    }
+  });
+
+  it('shutdown ends an open stream, and a stream asked for during shutdown gets a 503', async () => {
+    const closing = await createTestApp({}, { streamKeepAliveMs: KEEPALIVE_MS });
+    try {
+      await closing.app.listen(0, '127.0.0.1');
+      const closingHub = closing.app.get(StreamHub);
+      const response = await fetch(`${await closing.app.getUrl()}/api/v1/stream`, {
+        headers: keyA.headers,
+      });
+      expect(response.status).toBe(200);
+      // Resolves only when the server ends the response.
+      const ended = response.text();
+      await eventually(() => closingHub.listenerCount(tenantA.id) > 0);
+
+      closingHub.beforeApplicationShutdown();
+      await expect(ended).resolves.toContain(': ping');
+      // A client that arrives now must not get a stream that would hold the server open.
+      await expect(closingHub.open(tenantA.id, new AbortController().signal)).rejects.toMatchObject(
+        { status: 503, code: 'SERVICE_UNAVAILABLE' },
+      );
+    } finally {
+      // Would hang on a stream left open.
+      await closing.close();
     }
   });
 });
