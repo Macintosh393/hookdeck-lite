@@ -58,6 +58,9 @@ catalog:
   '@tailwindcss/postcss': ^4.3.5
   # Parses the live stream read with fetch (docs/adr/0011-live-stream.md).
   eventsource-parser: ^4.1.3
+  # Load generator for the NFR1 measurement (tools/loadtest). Version: docs/adr/0017-toolchain-versions.md
+  autocannon: ^9.0.0
+  '@types/autocannon': ^7.12.7
 
 # pnpm 12 blocks dependency build scripts unless they are listed here (strictDepBuilds).
 # true = run the package's install script, false = never run it.

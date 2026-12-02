@@ -46,8 +46,25 @@ open the dashboard, and send a test webhook.
 
 ## Performance
 
-Placeholder. Day 4 records the ingestion ACK latency (p50 / p95 / p99) measured by `tools/loadtest`,
-with the machine and conditions. The target is p95 < 20 ms. See [docs/PRD.md](docs/PRD.md#non-functional-requirements).
+Ingestion ACK latency (NFR1: p95 < 20 ms), measured with `pnpm loadtest` under the
+[NFR1 conditions](docs/PRD.md#nfr1-measurement-conditions): the api running natively with
+`NODE_ENV=production` and `LOG_LEVEL=warn`, Postgres and Redis in Docker Desktop, the worker delivering
+to the mock receiver at the same time, 10 connections, a 5 s warm-up, then 30 s measured. Every request
+is a 1 KiB JSON body with a fresh `webhook-id` and a valid Standard Webhooks signature, so each one is
+verified, rate limited, inserted into Postgres, and enqueued before the `202`.
+
+| Date | p50 | p95 | p99 | Requests/s | Non-2xx | Machine |
+|---|---|---|---|---|---|---|
+| 2026-12-03 | 12.87 ms | **18.08 ms** | 26.33 ms | 736 | 0 | AMD Ryzen 5 5600H (12 logical cores), 14 GiB RAM, Windows 11 Home 10.0.26300, Node 24.22.1 |
+
+**NFR1 passes, with little margin.** A first run the same night gave p95 18.62 ms. The p95 is exact,
+computed by the script from every response time; autocannon itself reports p90 and p97.5 (here 20 ms)
+but not p95. Raw output: [tools/loadtest/results](tools/loadtest/results/2026-12-03-windows-laptop.txt).
+
+Where the time goes: each request does an HMAC check, a Redis Lua call (rate limit), a Postgres
+`INSERT` with a synchronous commit, and a BullMQ `add`, in sequence. Postgres and Redis sit behind Docker
+Desktop's virtual network on Windows, which adds a hop to both. Durability was not traded for speed:
+no asynchronous commit, no skipped insert ([ADR-0004](docs/adr/0004-ingestion-durability.md)).
 
 ## Documentation
 

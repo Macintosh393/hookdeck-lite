@@ -1,0 +1,33 @@
+Target   http://localhost:3001/in/loadtest
+Load     10 connections, 1024 B body, fresh id + signature
+Warm-up  5 s (not measured)
+Measured 30 s
+
+┌─────────┬──────┬───────┬───────┬───────┬──────────┬─────────┬───────┐
+│ Stat    │ 2.5% │ 50%   │ 97.5% │ 99%   │ Avg      │ Stdev   │ Max   │
+├─────────┼──────┼───────┼───────┼───────┼──────────┼─────────┼───────┤
+│ Latency │ 9 ms │ 12 ms │ 20 ms │ 26 ms │ 12.95 ms │ 3.55 ms │ 65 ms │
+└─────────┴──────┴───────┴───────┴───────┴──────────┴─────────┴───────┘
+┌───────────┬────────┬────────┬────────┬────────┬────────┬─────────┬────────┐
+│ Stat      │ 1%     │ 2.5%   │ 50%    │ 97.5%  │ Avg    │ Stdev   │ Min    │
+├───────────┼────────┼────────┼────────┼────────┼────────┼─────────┼────────┤
+│ Req/Sec   │ 602    │ 602    │ 736    │ 812    │ 736.3  │ 52.28   │ 602    │
+├───────────┼────────┼────────┼────────┼────────┼────────┼─────────┼────────┤
+│ Bytes/Sec │ 220 kB │ 220 kB │ 270 kB │ 297 kB │ 269 kB │ 19.1 kB │ 220 kB │
+└───────────┴────────┴────────┴────────┴────────┴────────┴─────────┴────────┘
+
+Req/Bytes counts sampled once per second.
+# of samples: 30
+
+22k requests in 30.04s, 8.08 MB read
+
+Summary
+  Machine         AMD Ryzen 5 5600H with Radeon Graphics, 12 logical cores, 14 GiB RAM, Windows 11 Home (10.0.26300), Node v24.22.1
+  Requests        22089 (736.3 req/s)
+  Non-2xx/errors  0
+  p50 / p95 / p99 12.87 / 18.08 / 26.33 ms (exact)
+  p97.5 (autocannon) 20 ms, max 65 ms
+  NFR1            PASS (p95 < 20 ms, no non-2xx)
+
+README row:
+| 2026-12-03 | 12.87 ms | 18.08 ms | 26.33 ms | 736.3 | 0 | AMD Ryzen 5 5600H with Radeon Graphics, 12 logical cores, 14 GiB RAM, Windows 11 Home (10.0.26300), Node v24.22.1 |
