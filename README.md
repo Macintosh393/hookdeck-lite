@@ -53,7 +53,7 @@ cd hookdeck-lite
 corepack enable                       # provides the pnpm version pinned in package.json
 pnpm install
 pnpm setup:env                        # creates .env with a fresh SECRETS_MASTER_KEY
-docker compose up -d                  # Postgres, Redis, and the mock receiver on port 4000
+docker compose up -d --wait           # Postgres, Redis, and the mock receiver on port 4000
 pnpm db:migrate
 pnpm db:seed                          # demo tenant, source, destination, connection, API key
 pnpm dev                              # api :3001, worker, dashboard :3000. Leave it running

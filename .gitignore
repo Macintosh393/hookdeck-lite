@@ -18,6 +18,7 @@ packages/database/src/generated/
 .DS_Store
 Thumbs.db
 
-# Next.js build output and the type file it generates.
+# Next.js build output and the files `next dev` generates (types, and agent notes for AI tools).
 apps/web/.next/
 apps/web/next-env.d.ts
+apps/web/AGENTS.md

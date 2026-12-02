@@ -19,7 +19,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "start:watch": "tsx watch src/main.ts"
+    "start:watch": "node --watch --watch-preserve-output --import tsx src/main.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",
