@@ -28,6 +28,7 @@ Template: [0000-template.md](0000-template.md). The rule for when to write one i
 | [0021](0021-dashboard-stack.md) | Dashboard stack: client-side Next.js, TanStack Query, Tailwind, SVG charts | Proposed |
 | [0022](0022-e2e-tests-own-database.md) | End-to-end tests run the real worker process against a database of their own | Proposed |
 | [0023](0023-container-images.md) | Container images built with `pnpm deploy`, migrations inside the api image | Proposed |
+| [0024](0024-render-blueprint.md) | Render Blueprint details, verified prices, and migrations on a free api | Proposed |
 
 `Proposed` means the human lead has not confirmed it yet. See
 [PLAN.md](../PLAN.md#open-questions-for-the-human-lead).

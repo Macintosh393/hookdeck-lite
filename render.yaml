@@ -1,0 +1,115 @@
+# Render Blueprint: the api, the worker, Postgres, Key Value, and the mock receiver as the public
+# demo destination. Decisions: docs/adr/0016-deployment.md, docs/adr/0024-render-blueprint.md
+# Prices and limits were read from render.com on 2026-12-03 and are in ADR-0024.
+#
+# This file is the "about $7/month" option (docs/PLAN.md, open question 1): only the worker is paid.
+# To remove the api's cold starts and run migrations as a proper pre-deploy step (about $14/month),
+# set the api's plan to 0.5c-512mb, delete its dockerCommand, and uncomment its preDeployCommand.
+#
+# Secrets are never in this file. `sync: false` variables are asked for once, when the Blueprint
+# is created in the Render dashboard. SECRETS_MASTER_KEY must be the SAME value on the api and the
+# worker: generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+services:
+  - type: web
+    name: hookdeck-lite-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # A free web service cannot have a pre-deploy command, so the migrations run when the container
+    # starts, before the api listens. A free service is a single instance, so two cannot race, and
+    # Render keeps the old version live if the new one never passes its health check.
+    # `exec` replaces the shell with Node, so Node receives SIGTERM itself.
+    dockerCommand: sh -c "npm --prefix /app/database run db:migrate && exec node dist/main.js"
+    # preDeployCommand: npm --prefix /app/database run db:migrate
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hookdeck-lite-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hookdeck-lite-kv
+          property: connectionString
+      - key: SECRETS_MASTER_KEY
+        sync: false
+      # The dashboard's origin, e.g. https://hookdeck-lite.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: worker
+    name: hookdeck-lite-worker
+    runtime: docker
+    # Render has no free background workers. This is the one paid service: $7/month.
+    plan: 0.5c-512mb
+    region: frankfurt
+    dockerfilePath: ./apps/worker/Dockerfile
+    dockerContext: .
+    # SIGTERM, then SIGKILL after this many seconds. The worker gives active deliveries 25 s.
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hookdeck-lite-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hookdeck-lite-kv
+          property: connectionString
+      - key: SECRETS_MASTER_KEY
+        sync: false
+      # SSRF_ALLOWLIST is deliberately not set: production blocks every private address.
+      # The demo backoff profile, so a failing demo delivery goes DEAD in seconds, not hours.
+      - key: BACKOFF_BASE_MS
+        value: '1000'
+      - key: BACKOFF_CAP_MS
+        value: '10000'
+      - key: DELIVERY_MAX_ATTEMPTS
+        value: '5'
+
+  # The public demo destination. It must be public because production blocks private addresses.
+  - type: web
+    name: hookdeck-lite-mock-receiver
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./tools/mock-receiver/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      # Render routes to port 10000 by default; the receiver listens on MOCK_RECEIVER_PORT.
+      - key: MOCK_RECEIVER_PORT
+        value: '10000'
+
+  - type: keyvalue
+    name: hookdeck-lite-kv
+    plan: free
+    region: frankfurt
+    # When memory is full, refuse writes instead of evicting keys: evicted keys would be jobs.
+    maxmemoryPolicy: noeviction
+    # Reachable only from services in this workspace and region.
+    ipAllowList: []
+
+databases:
+  - name: hookdeck-lite-db
+    # Free: 1 GB, deleted 30 days after creation (plus a 14-day grace period). 0.1c-256mb is $6/month.
+    plan: free
+    region: frankfurt
+    # Pinned to what development and CI run. Render's default (18) cannot be changed later.
+    postgresMajorVersion: '17'
+    databaseName: hookdeck
+    # Internal only. To seed from your machine, add your IP temporarily in the dashboard.
+    ipAllowList: []

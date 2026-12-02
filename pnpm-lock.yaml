@@ -310,6 +310,9 @@ importers:
       '@hdl/database':
         specifier: workspace:*
         version: link:packages/database
+      '@hdl/shared':
+        specifier: workspace:*
+        version: link:packages/shared
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
