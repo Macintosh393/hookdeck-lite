@@ -17,7 +17,7 @@ flowchart TB
 |---|---|---|---|
 | Unit | One function or class, no network, no database | Milliseconds | `pnpm test` |
 | Integration | One app or package with real Postgres and Redis; outbound HTTP goes to the in-process mock receiver | Seconds | `pnpm test:integration` |
-| End-to-end | API and worker together, through public HTTP endpoints only | Tens of seconds | `pnpm test:integration` (same command, `*.e2e.test.ts` files) |
+| End-to-end | API and worker together, through public HTTP endpoints only | Tens of seconds | `pnpm test:integration` (same command, `*.e2e.test.ts` files in `apps/api/test`) |
 
 File naming: `*.test.ts` (unit), `*.int.test.ts` (integration), `*.e2e.test.ts` (end-to-end). Unit tests
 sit next to the code. Integration and e2e tests sit in each app's `test/` folder.
@@ -79,7 +79,17 @@ Rules:
 
 ### End-to-end tests
 
-Both drive the system only through HTTP, as a user would.
+Both drive the system only through HTTP, as a user would. They live in `apps/api/test/pipeline.e2e.test.ts`
+(the resilience tests below in `resilience.e2e.test.ts`) and run as the `e2e` Vitest project of the api:
+
+- The api is built in the test process and listens on a free port. The worker runs as a **separate Node
+  process** (`node --import tsx src/main.ts` in `apps/worker`), exactly as in production.
+- The worker's sweeper scans every tenant, so the e2e tests use a database and a Redis index of their own:
+  `hookdeck_e2e` and index 2, derived from the integration URLs (`apps/api/test/e2e-env.ts`). Their global
+  setup creates the database if needed, migrates it, and empties both.
+- E2E files run one at a time, after the integration project (`fileParallelism: false`, `groupOrder: 1`).
+- The only thing created directly in the database is the tenant and its API key, as the seed script does:
+  no endpoint creates tenants. Sources, destinations and connections are created through the API.
 
 **E2E-1: happy path**
 
@@ -108,8 +118,8 @@ Both drive the system only through HTTP, as a user would.
 
 | NFR | Test |
 |---|---|
-| NFR2, worker crash | Start the worker as a child process. Script the receiver with a 2 s delay. Ingest 20 events. Kill the worker while requests are in flight. Start a new worker. Assert every delivery ends `SUCCEEDED` and the receiver saw each `webhook-id` at least once |
-| NFR4, Redis outage | Stop Redis (`docker compose stop redis`, or in CI point the API at a closed port). Ingest 10 events → all `202`. Restore Redis. Assert all are delivered within `SWEEPER_STUCK_AFTER_MS + SWEEPER_INTERVAL_MS` plus margin |
+| NFR2, worker crash | Start the worker as a child process. Script the receiver with a 2 s delay. Ingest 20 events. Kill the worker while requests are in flight. Start a new worker. Assert every delivery ends `SUCCEEDED` and the receiver saw each `webhook-id` at least once. The child runs `apps/worker/test/crash-test-worker.ts`: the real worker with a 4 s lock, so orphaned jobs are re-run in seconds rather than the production 30–60 s |
+| NFR4, Redis outage | The api and the worker reach Redis through a TCP proxy in the test process. Cut the proxy (every connection dropped, nothing listening). Ingest 10 events → all `202`. Restore the proxy. Assert all are delivered within `SWEEPER_STUCK_AFTER_MS + SWEEPER_INTERVAL_MS` plus margin. The proxy is used instead of `docker compose stop redis` so the shared Redis stays up for the other test files, and so the test runs the same locally and in CI |
 | NFR3, schedule bound | With the integration profile and an always-failing receiver, assert the time from first to last attempt is under the sum of ceilings plus attempt time |
 
 Killing a child process with `child.kill()` terminates it immediately on Windows and sends `SIGTERM` on
@@ -262,7 +272,7 @@ All tests share one Postgres and one Redis, so they isolate by data, not by cont
 | Rows | Each test file creates its own tenant (random name) through a factory and only queries by that tenant. `afterAll` deletes the tenant, which cascades |
 | Queues | Each test file uses a unique `BULLMQ_PREFIX` (`hdl-test-<random>`). `afterAll` closes its queues and workers and calls `queue.obliterate({ force: true })` |
 | Rate-limit keys | Keyed by tenant id, so unique per file |
-| Parallelism | Files run in parallel; tests within a file run in sequence. The Redis-outage test stops the shared Redis, so it is tagged and runs alone in a separate, serial Vitest project |
+| Parallelism | Files run in parallel; tests within a file run in sequence. The e2e and resilience files run in a separate, serial Vitest project against their own database. No test stops the shared Redis: the outage test cuts a proxy instead |
 | Ports | The mock receiver and the API under test listen on port 0 (a free port chosen by the OS) |
 
 ## Cross-platform rules

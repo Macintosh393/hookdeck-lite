@@ -356,6 +356,9 @@ importers:
         specifier: 'catalog:'
         version: 7.8.2
     devDependencies:
+      '@hdl/mock-receiver':
+        specifier: workspace:*
+        version: link:../../tools/mock-receiver
       '@nestjs/cli':
         specifier: 'catalog:'
         version: 12.0.12(@types/node@24.19.2)(prettier@3.9.10)

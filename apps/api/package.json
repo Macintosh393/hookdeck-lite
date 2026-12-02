@@ -25,6 +25,7 @@
     "rxjs": "catalog:"
   },
   "devDependencies": {
+    "@hdl/mock-receiver": "workspace:*",
     "@nestjs/cli": "catalog:",
     "@nestjs/schematics": "catalog:",
     "@nestjs/testing": "catalog:",
