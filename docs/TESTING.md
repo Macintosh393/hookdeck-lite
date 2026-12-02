@@ -214,6 +214,11 @@ Line coverage, measured by Vitest with the v8 provider, enforced as thresholds i
 | `apps/web` | none | none | Verified by the Day 3 demo checklist. The logic it relies on lives in `shared` |
 | `tools/*` | none | none | Test tooling |
 
+Where each number comes from: `shared` and `core` from `pnpm test` (unit tests, `--coverage`);
+`api` and `worker` from `pnpm test:integration`, whose configs also run the workspace's unit tests so
+the number covers both levels. A run below its threshold fails, locally and in CI. Running a single
+file with `vitest run` (no `--coverage`) checks no threshold.
+
 Coverage is a floor, not the goal. The acceptance criteria in [PRD.md](PRD.md) and the
 [security checklist](SECURITY.md#security-test-checklist) are the goal: each `AC` and `SEC` id appears in
 at least one test name, so a search for the id finds its test.
