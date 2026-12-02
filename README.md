@@ -4,7 +4,10 @@ An open-source, self-hostable webhook gateway. Point your providers at it, and i
 acknowledges it in milliseconds, then filters, routes, delivers, retries, and replays it to your endpoints.
 A dashboard shows every event and delivery attempt live.
 
-> Status: in development. This README is a skeleton. Day 4 of [the plan](docs/PLAN.md) finalizes it.
+[![CI](https://github.com/Macintosh393/hookdeck-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/Macintosh393/hookdeck-lite/actions/workflows/ci.yml)
+
+Built in four days, docs first: a PRD, an architecture, 24 ADRs, and a security checklist were written
+before the first line of code, and every acceptance criterion and checklist item has a test named after it.
 
 ## Features
 
@@ -41,8 +44,62 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quickstart
 
-Placeholder. Day 4 fills this in with the exact commands: clone, `docker compose up`, migrate, seed,
-open the dashboard, and send a test webhook.
+You need Node.js 24, Docker (Docker Desktop on Windows or macOS), and Git. pnpm comes through Corepack.
+Every command works the same in PowerShell, bash, and zsh.
+
+```
+git clone https://github.com/Macintosh393/hookdeck-lite.git
+cd hookdeck-lite
+corepack enable                       # provides the pnpm version pinned in package.json
+pnpm install
+pnpm setup:env                        # creates .env with a fresh SECRETS_MASTER_KEY
+docker compose up -d                  # Postgres, Redis, and the mock receiver on port 4000
+pnpm db:migrate
+pnpm db:seed                          # demo tenant, source, destination, connection, API key
+pnpm dev                              # api :3001, worker, dashboard :3000. Leave it running
+```
+
+In a second terminal:
+
+```
+pnpm send-webhook                     # 202 {"id": "...", "status": "accepted"}
+```
+
+Open http://localhost:3000 and paste the API key printed by `pnpm db:seed` (`SEED_API_KEY` in `.env`).
+The event is there, fanned out to the mock receiver, with its delivery attempt. Then try:
+
+```
+pnpm send-webhook --same-id           # 202 {"status": "duplicate"}: deduplicated by webhook-id
+pnpm send-webhook --bad-signature     # 401 INVALID_SIGNATURE
+pnpm send-webhook --type order.updated  # filtered if the connection has a filter on type
+```
+
+To watch a retry and a dead letter, make the receiver fail and send again:
+
+```
+# PowerShell
+Invoke-RestMethod -Method Put -Uri http://localhost:4000/__control/buckets/demo -ContentType application/json -Body '{"default":{"status":503}}'
+# bash / zsh
+curl -X PUT http://localhost:4000/__control/buckets/demo -H 'content-type: application/json' -d '{"default":{"status":503}}'
+
+pnpm send-webhook
+```
+
+The delivery goes `RETRYING`, then `DEAD`, live in the dashboard. Set the scenario back to `200`, open the
+dead-letter view, and press Replay. (With the default settings the retries span hours; for a demo, copy
+the demo backoff profile from [QUEUES.md](docs/QUEUES.md#worked-delay-table) into `.env`:
+`BACKOFF_BASE_MS=1000`, `BACKOFF_CAP_MS=10000`, `DELIVERY_MAX_ATTEMPTS=5`.)
+
+### Everything in containers
+
+```
+docker compose --profile full up -d --build
+```
+
+Builds the production images and runs migrations, the seed, the api on port 3001, and the worker, all in
+containers, with the demo backoff profile. Stop `pnpm dev` first: both use port 3001. Run `pnpm db:seed` on
+the host before going back to `pnpm dev`, because the container seed points the demo destination at the
+`mock-receiver` container.
 
 ## Performance
 
@@ -66,22 +123,46 @@ Where the time goes: each request does an HMAC check, a Redis Lua call (rate lim
 Desktop's virtual network on Windows, which adds a hop to both. Durability was not traded for speed:
 no asynchronous commit, no skipped insert ([ADR-0004](docs/adr/0004-ingestion-durability.md)).
 
-## Documentation
+## Testing
 
-| Read this | To learn |
-|---|---|
-| [docs/README.md](docs/README.md) | The map of every document |
-| [docs/PRD.md](docs/PRD.md) | What the product does and what it does not |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, sequence diagrams, failure modes |
-| [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | Schema, state machines, metrics queries |
-| [docs/QUEUES.md](docs/QUEUES.md) | Queues, retries, backoff, shutdown |
-| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, signatures, SSRF, rate limiting |
-| [docs/FILTER-RULES.md](docs/FILTER-RULES.md) | The filter DSL |
-| [docs/api/openapi.yaml](docs/api/openapi.yaml) | The HTTP API |
-| [docs/adr/](docs/adr/) | Why each decision was made |
-| [docs/learning/](docs/learning/) | Webhooks, BullMQ, reliability, and SSRF explained from scratch |
-| [docs/TESTING.md](docs/TESTING.md) | Test strategy |
-| [docs/PLAN.md](docs/PLAN.md) | The 4-day build plan |
+| Command | What runs | Needs |
+|---|---|---|
+| `pnpm test` | 682 unit tests: filter engine, backoff, classification, HMAC, encryption, SSRF checks | Nothing |
+| `pnpm test:integration` | 269 integration tests against real Postgres and Redis, then 7 end-to-end and resilience tests (plus the unit tests again, for coverage) | `docker compose up -d postgres redis` |
+
+The end-to-end tests run the api and the worker as separate processes and drive them only over HTTP:
+the happy path with a filter, and failure → `DEAD` → replay. The resilience tests kill the worker with
+20 deliveries in flight (NFR2), cut Redis off while webhooks arrive (NFR4), and bound the retry schedule
+(NFR3). Coverage thresholds are enforced in CI:
+
+| Workspace | Lines | Branches | Target (lines / branches) |
+|---|---|---|---|
+| `packages/shared` | 100 % | 99.4 % | 95 / 90 |
+| `packages/core` | 91.2 % | 89.6 % | 90 / 85 |
+| `apps/worker` | 97.1 % | 89.8 % | 80 / 70 |
+| `apps/api` | 96.8 % | 86.9 % | 75 / 65 |
+
+Every `AC` id in the [PRD](docs/PRD.md) and every `SEC` id in the
+[security checklist](docs/SECURITY.md#security-test-checklist) appears in a test name. Search for the id
+to find its test. Strategy: [docs/TESTING.md](docs/TESTING.md).
+
+## Deployment
+
+[`render.yaml`](render.yaml) is a Render Blueprint for the api, the worker, Postgres, Key Value (with
+`noeviction`), and the mock receiver as a public demo destination. The dashboard deploys to Vercel with
+`apps/web` as the root directory and `NEXT_PUBLIC_API_URL` set to the api's URL.
+
+| Option | Monthly cost | What you get |
+|---|---|---|
+| As committed | about $7 | Paid worker. Free api (sleeps after 15 idle minutes), free Postgres (deleted after 30 days), free Key Value (no persistence) |
+| Paid api | about $14 | No cold starts; migrations as a pre-deploy step |
+| Paid everything | about $30 | Also a persistent Postgres ($6) and Key Value ($10) |
+
+Prices were read from render.com on 2026-12-03 ([ADR-0024](docs/adr/0024-render-blueprint.md)). After a
+deploy, seed the demo tenant from your machine (`MOCK_RECEIVER_URL` set to the receiver's public URL) and
+check it with `pnpm smoke-test --url <api url> --api-key <key>`.
+
+## Documentation
 
 ## Repository layout
 
@@ -93,7 +174,9 @@ packages/shared     Browser-safe: types, Zod schemas, filter engine
 packages/database   Prisma schema, migrations, seed, client
 packages/core       Node-only: queues, backoff, HMAC, encryption, SSRF-safe HTTP client, rate limiter
 tools/mock-receiver Configurable "chaos" endpoint for demos and tests
-tools/loadtest      autocannon script for ingestion latency
+tools/loadtest      autocannon script for ingestion latency (NFR1)
+scripts/            setup-env, send-webhook, smoke-test
+render.yaml         Render Blueprint; apps/web/vercel.json for the dashboard
 docs/               Specs, ADRs, learning material
 prompts/            The prompts that drove the build
 ```
@@ -109,6 +192,13 @@ session at a time.
 - The lead's notes on what each milestone taught are in [docs/LEARNING-LOG.md](docs/LEARNING-LOG.md).
 - `// LEARN:` comments in the code mark every place a non-obvious concept is used and link to its explanation.
 
+The process in numbers: four sessions, one per day, each started from the kickoff prompt in
+[docs/PLAN.md](docs/PLAN.md) and ended with every check green and a learning-log entry. When the docs and
+reality disagreed (a library API, a platform limit, a price), the session stopped to fix the doc or wrote an
+ADR rather than quietly deviating. Twelve facts the docs session could not confirm were marked
+`UNVERIFIED` and checked against the installed packages or the vendor's documentation
+([PLAN.md](docs/PLAN.md#results)).
+
 ## License
 
-MIT (to be added on Day 4).
+[MIT](LICENSE)
