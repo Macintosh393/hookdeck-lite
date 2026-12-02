@@ -64,6 +64,9 @@ export const envSchema = z.object({
   SEED_API_KEY: z.string().optional(),
   NEXT_PUBLIC_API_URL: z.string().default('http://localhost:3001'),
   MOCK_RECEIVER_PORT: positiveInt(4000),
+  // Base URL of the mock receiver as the worker reaches it. Only the seed uses it, for the demo
+  // destinations. Unset: http://localhost:<MOCK_RECEIVER_PORT>.
+  MOCK_RECEIVER_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 /** The parsed configuration. Keys keep their canonical UPPER_CASE names. */

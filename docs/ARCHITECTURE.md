@@ -185,6 +185,7 @@ Every doc, file, and test uses exactly these spellings.
 | `SEED_API_KEY` | database seed | dev value in `.env.example` | API key the seed creates for the demo tenant |
 | `NEXT_PUBLIC_API_URL` | web | `http://localhost:3001` | Base URL of the API |
 | `MOCK_RECEIVER_PORT` | mock-receiver | `4000` | Port of the chaos endpoint |
+| `MOCK_RECEIVER_URL` | database seed | `http://localhost:<MOCK_RECEIVER_PORT>` | Base URL of the mock receiver as the worker reaches it; the seed points the demo destinations there. `http://mock-receiver:4000` in the compose `full` profile, the receiver's public URL in the deployment |
 
 `.env.example` for local development sets `SSRF_ALLOWLIST=localhost,127.0.0.1,mock-receiver`. Production sets it to empty.
 

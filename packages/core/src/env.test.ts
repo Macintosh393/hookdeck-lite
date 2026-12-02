@@ -59,6 +59,18 @@ describe('parseEnv', () => {
     expect(env.SSRF_ALLOWLIST).toEqual(['localhost', '127.0.0.1', 'mock-receiver']);
   });
 
+  it('accepts an http(s) MOCK_RECEIVER_URL and rejects anything else', () => {
+    expect(parseEnv({ ...required, MOCK_RECEIVER_URL: 'http://mock-receiver:4000' })).toMatchObject(
+      {
+        MOCK_RECEIVER_URL: 'http://mock-receiver:4000',
+      },
+    );
+    expect(parseEnv(required).MOCK_RECEIVER_URL).toBeUndefined();
+    expect(() => parseEnv({ ...required, MOCK_RECEIVER_URL: 'ftp://receiver' })).toThrow(
+      /MOCK_RECEIVER_URL/,
+    );
+  });
+
   it('accepts LOG_LEVEL=silent, which the integration tests use', () => {
     expect(parseEnv({ ...required, LOG_LEVEL: 'silent' }).LOG_LEVEL).toBe('silent');
   });

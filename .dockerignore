@@ -15,3 +15,6 @@ packages/database/src/generated
 
 docs
 prompts
+
+# Build output of the dashboard and local tool results.
+apps/web/.next

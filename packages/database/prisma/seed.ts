@@ -48,6 +48,13 @@ type SeedTenant = typeof DEMO | typeof LOADTEST;
 loadDotEnvFile();
 const env = parseEnv();
 const masterKey = parseMasterKey(env.SECRETS_MASTER_KEY);
+// Where the demo destinations point. On the host the worker reaches the receiver on localhost;
+// in the compose "full" profile it is http://mock-receiver:4000, and in the deployment the
+// receiver's public URL.
+const receiverUrl = (env.MOCK_RECEIVER_URL ?? `http://localhost:${env.MOCK_RECEIVER_PORT}`).replace(
+  /\/+$/,
+  '',
+);
 
 /**
  * Returns the stored envelope if it still decrypts, otherwise a new encrypted `whsec_` secret.
@@ -104,7 +111,7 @@ async function seedTenant(prisma: PrismaClient, seed: SeedTenant): Promise<void>
   const destination = {
     tenantId: seed.tenantId,
     name: 'Mock receiver',
-    url: `http://localhost:${env.MOCK_RECEIVER_PORT}/hook/${seed.bucket}`,
+    url: `${receiverUrl}/hook/${seed.bucket}`,
     enabled: true,
     disabledReason: null,
     signingSecretEnc: keepOrCreateSecret(existingDestination?.signingSecretEnc, {
@@ -173,7 +180,7 @@ async function main(): Promise<void> {
   console.log(`  Demo tenant       ${DEMO.tenantName}`);
   console.log(`  Source slug       ${DEMO.sourceSlug}`);
   console.log(`  Ingestion URL     ${apiUrl}/in/${DEMO.sourceSlug}`);
-  console.log(`  Destination       http://localhost:${env.MOCK_RECEIVER_PORT}/hook/${DEMO.bucket}`);
+  console.log(`  Destination       ${receiverUrl}/hook/${DEMO.bucket}`);
   console.log(`  API key           ${env.SEED_API_KEY}`);
   console.log('');
   console.log(`  Load-test source  ${apiUrl}/in/${LOADTEST.sourceSlug}`);
