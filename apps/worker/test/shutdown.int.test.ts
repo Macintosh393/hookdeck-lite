@@ -153,7 +153,7 @@ describe('worker lifecycle', () => {
   });
 
   describe('log hygiene', () => {
-    it('SEC-LIM-04 the worker’s logs of a fan-out → retry → deliver cycle contain no secret, signature or payload', async () => {
+    it('AC15.3 SEC-LIM-04 the worker’s logs of a fan-out → retry → deliver cycle carry the ids and contain no secret, signature or payload', async () => {
       const logs = captureLogger('trace');
       const worker = await createTestWorker({}, { logger: logs.logger });
       try {
@@ -185,6 +185,16 @@ describe('worker lifecycle', () => {
         );
         const raw = logs.raw();
         expect(logs.lines().map((line) => line.msg)).toContain('Event fanned out');
+        // AC15.3: the pipeline lines of this event carry its correlation ids.
+        const fannedOut = logs
+          .lines()
+          .find((l) => l.msg === 'Event fanned out' && l.eventId === event.id);
+        expect(fannedOut).toMatchObject({ tenantId: tenant.id, eventId: event.id });
+        const attemptLines = logs
+          .lines()
+          .filter((l) => l.msg === 'Delivery attempt recorded' && l.deliveryId === delivery.id);
+        for (const line of attemptLines)
+          expect(line).toMatchObject({ tenantId: tenant.id, eventId: event.id });
         // The signing secret, with and without its prefix.
         expect(raw).not.toContain(destination.signingSecret);
         expect(raw).not.toContain(destination.signingSecret.replace('whsec_', ''));

@@ -17,7 +17,7 @@ Facts checked on 2026-11-12 (Render and Fly.io documentation):
 | Managed Redis-compatible store | Render Key Value (Valkey 8). `noeviction` selectable, and recommended by Render for job queues | None of its own. Upstash Redis as an extension: pay-per-request, or fixed plans from $10/month |
 | Managed Postgres | Yes. Free tier: 1 GB, **expires 30 days after creation** | Managed Postgres from $38/month |
 | Free tier | Free web services (spin down after 15 minutes idle, about 1 minute to wake), free Postgres (30 days), free Key Value (25 MB, no persistence). **No free background workers** | None for new organizations |
-| Cheapest always-on compute | Starter instance, about $7/month (`UNVERIFIED`: from third-party sources; the pricing page was not readable) | `shared-cpu-1x` 256 MB, $2.19/month |
+| Cheapest always-on compute | Starter instance, about $7/month (`UNVERIFIED`: from third-party sources; the pricing page was not readable. Verified 2026-12-03: $7, see [ADR-0024](0024-render-blueprint.md)) | `shared-cpu-1x` 256 MB, $2.19/month |
 | Everything in one config file | Yes: `render.yaml` Blueprint with `type: web`, `type: worker`, `type: keyvalue`, and `databases:` | `fly.toml` per app; databases created separately |
 | Graceful shutdown | `SIGTERM`, then `SIGKILL` after 30 s by default (`maxShutdownDelaySeconds`, up to 300) | Not re-checked for this decision |
 
@@ -76,7 +76,7 @@ Which budget? Options, cheapest first:
 3. **About $30/month**: also paid Postgres and Key Value with persistence. A demo that stays up.
 
 The plan assumes option 1 unless told otherwise. Prices are `UNVERIFIED` and must be read from Render's
-pricing page on Day 4.
+pricing page on Day 4. (Read on 2026-12-03; the three options hold. See [ADR-0024](0024-render-blueprint.md).)
 
 ## What I should be able to explain
 

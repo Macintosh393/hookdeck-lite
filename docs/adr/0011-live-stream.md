@@ -63,7 +63,9 @@ Authentication for the stream:
 - Works with several API instances: every instance subscribed to a tenant's channel receives every message.
 - Long-lived connections count against the host's connection limits. A keep-alive comment every 15 s
   prevents idle timeouts at proxies. `UNVERIFIED`: Render documents no maximum duration for WebSockets but
-  says nothing explicit about SSE; Day 4 checks it on the deployed service.
+  says nothing explicit about SSE; Day 4 checks it on the deployed service. (Still unverified: the service
+  was not deployed on Day 4. A Render help article allows responses up to 100 minutes; see
+  [ADR-0024](0024-render-blueprint.md).)
 - NestJS drops an SSE client whose outgoing buffer exceeds about 4 million characters. A stalled tab reconnects.
 - The dashboard needs a small fetch-based SSE client instead of one line of `new EventSource()`.
 

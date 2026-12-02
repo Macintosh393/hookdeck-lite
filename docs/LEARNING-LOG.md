@@ -433,3 +433,99 @@ Found on the way:
   The endpoints behind them have integration tests.
 - The dashboard has no automated tests, as TESTING.md assigns (coverage target: none).
 - ADR-0020 and ADR-0021 are `Proposed`.
+
+## 2026-12-03 — Tests, numbers, images, CI and deployment config (Day 4)
+
+### What was built
+
+- **End-to-end tests** (`apps/api/test/pipeline.e2e.test.ts`): E2E-1 (signed webhook → filter match →
+  byte-identical delivery with `webhook-id` = event id and a valid signature → three lifecycle messages on
+  the stream within 2 s, NFR5; plus the filtered case) and E2E-2 (always-failing receiver → four attempts
+  inside the schedule ceilings → `DEAD` → replay with the same `webhook-id`; replaying a `RETRYING`
+  delivery is a `409`). The api runs in process; the worker runs as a real child process.
+- **Resilience tests** (`resilience.e2e.test.ts`): NFR2 (`SIGKILL` the worker with 20 deliveries in
+  flight, a new worker finishes all 20), NFR3 (retry schedule bounded), NFR4 (Redis cut off through a TCP
+  proxy while webhooks arrive: all `202`, all delivered after it comes back). Each was checked to fail
+  with the behaviour it protects switched off.
+- **Coverage thresholds** for api (lines 75 / branches 65) and worker (80 / 70), on top of the existing
+  core and shared ones. Measured: api 96.8 / 86.9, worker 97.1 / 90.4.
+- **`pnpm loadtest`** (`tools/loadtest`, autocannon): NFR1 measured at p95 **18.08 ms** (p50 12.87,
+  p99 26.33, 736 req/s, 0 non-2xx) on the lead's laptop. Numbers and machine in the README.
+- **Images and compose**: multi-stage `Dockerfile`s for api (with a `seed` target) and worker built with
+  `pnpm deploy --prod`, non-root, exec-form `CMD`; `docker compose --profile full up` runs migrate, seed,
+  api and worker in containers ([ADR-0023](adr/0023-container-images.md)).
+- **CI** (`.github/workflows/ci.yml`): checks, integration with Postgres and Redis service containers,
+  and image builds. Green on the PR.
+- **Deployment config, not deployed**: `render.yaml` for the $7 option, `apps/web/vercel.json`,
+  `pnpm smoke-test` ([ADR-0024](adr/0024-render-blueprint.md)).
+- **README** (quickstart, numbers, testing, deployment, costs), MIT `LICENSE`,
+  [ADR-0022](adr/0022-e2e-tests-own-database.md) for the e2e isolation.
+- **Fix**: the dev worker runs with `node --watch` instead of `tsx watch`, which hung on Windows.
+
+### Concepts it relied on
+
+- **Stalled jobs are the crash recovery.** A killed worker stops renewing its job locks; after
+  `lockDuration` BullMQ's stalled-job check moves the jobs back to waiting and another worker runs them.
+  The test shortens the lock to 4 s so it finishes in seconds. [Stalled jobs](learning/bullmq-101.md#stalled-jobs)
+- **At-least-once means the crash test allows duplicates.** A job killed mid-request may already have
+  reached the receiver, so NFR2 asserts every delivery `SUCCEEDED`, not that each arrived exactly once.
+  [ADR-0005](adr/0005-at-least-once-delivery.md)
+- **Simulating an outage without touching shared infrastructure.** A small TCP proxy sits between the
+  api and Redis; `cut()` destroys its sockets and refuses new ones, which looks like Redis going away,
+  while the developer's own Redis keeps running. `SIGKILL` is used for the crash because it is forceful
+  on both Windows and Linux. [ADR-0022](adr/0022-e2e-tests-own-database.md)
+- **Exact percentiles from raw samples.** Nearest-rank p95 over every response time, instead of a
+  histogram bucket. A 20 ms target with a p95 of 18 ms leaves no room for a rounded estimate.
+- **`pnpm deploy`** copies one workspace and its production dependencies into a folder with real files
+  instead of symlinks, which is what a small runtime image needs. [ADR-0023](adr/0023-container-images.md)
+
+### Gotchas found during implementation
+
+- **autocannon 9 does not report p95** (U11): it has p90 and p97.5. The script records each response
+  time from the `response` event and computes the exact p95 itself.
+- **`pnpm deploy` copies only the package's `files`** (here `dist/`), so Prisma's schema, migrations and
+  config had to be copied into the api image by hand.
+- **Render runs `preDeployCommand` only on paid services.** In the $7 option the api is free, so its
+  container runs the migrations before starting Node.
+- **The real worker's sweeper scans every tenant.** Running it against the integration database would
+  re-enqueue other tests' events, so the e2e tests have their own database and Redis index.
+- **`tsx watch` hung the worker under `pnpm dev` on Windows**: 0 % CPU, no Redis connection, no log
+  line. It only happened when stdin was an inherited pipe, as under Turborepo. `node --watch` with
+  `--import tsx` does not have the problem. Found by following the README in a fresh clone.
+- **A YAML anchor must be defined before it is used.** The shared `x-app-environment` block moved to the
+  top of `docker-compose.yml`.
+- **`docker compose up -d` returns before Postgres accepts connections.** The quickstart uses `--wait`,
+  so `pnpm db:migrate` does not race the container start.
+- **Git Bash rewrites `/app/...` arguments into Windows paths** when calling `docker run`;
+  `MSYS_NO_PATHCONV=1` turns that off. PowerShell is not affected.
+- **`next dev` writes `apps/web/AGENTS.md`**; it is now ignored by git.
+
+### Questions I should be able to answer
+
+- **How does the crash test prove nothing is lost?** It kills the worker with `SIGKILL` (no shutdown
+  hook runs) while 20 deliveries are in flight, starts a new worker, and waits until all 20 are
+  `SUCCEEDED`. With stalled-job recovery switched off, the test fails.
+- **Why does the outage test use a proxy instead of stopping Redis?** Stopping the container would break
+  every other test and the developer's own stack, and `docker` commands differ between local and CI. A
+  proxy can cut and restore one connection path in milliseconds, the same way on every platform.
+- **What did you measure for NFR1, and how?** p95 18.08 ms at 10 connections for 30 s after a 5 s warm-up,
+  1 KiB signed bodies, api running natively, Postgres and Redis in Docker. Durability was not relaxed.
+- **Why do the e2e tests use their own database?** The worker is a real process, and its sweeper looks at
+  all tenants. Sharing a database with the integration tests would let it pick up their events.
+- **How are migrations run in production?** On a paid api, as Render's pre-deploy command. On the free
+  api of the $7 option, in the container's start command before Node starts; a failed migration keeps
+  the old version serving.
+- **What does the demo cost?** About $7 a month (paid worker only), $14 with a paid api, $30 with paid
+  Postgres and Key Value. Prices read from render.com on 2026-12-03.
+
+### Deviations and follow-ups
+
+- **Not deployed.** Deployment needs the lead's Render and Vercel accounts and a budget decision (open
+  question 1). `render.yaml` has not been validated by Render; the Vercel build ran locally only. SSE on
+  Render (ADR-0011) is still unverified.
+- No screenshots or GIF in the README.
+- The docs-vs-code check found two acceptance criteria without a test named after them; AC2.4 (timing-safe
+  compare) and AC15.3 (log fields) now are, and the AC15.3 test also checks that pipeline logs carry
+  `tenantId` and `eventId`. AC14.x is checked by the demo, as the plan says. Stale `UNVERIFIED` notes in
+  ADR-0011, ADR-0016 and ADR-0017 are annotated with what was found.
+- ADR-0022, ADR-0023 and ADR-0024 are `Proposed`.

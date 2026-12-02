@@ -171,7 +171,7 @@ describe('standard-webhooks verification', () => {
     }
   });
 
-  it('SEC-IN-14 compares signatures with crypto.timingSafeEqual', () => {
+  it('AC2.4 SEC-IN-14 compares signatures with crypto.timingSafeEqual', () => {
     const spy = vi.spyOn(crypto, 'timingSafeEqual');
 
     expect(verifyStandard()).toEqual({ ok: true });
