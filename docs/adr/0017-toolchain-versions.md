@@ -33,7 +33,7 @@ Findings:
 | NestJS | 12.4.x with `@nestjs/platform-fastify` (Fastify 5) | Current stable |
 | BullMQ | 6.7.x, plus `ioredis` 6.x installed explicitly | Current stable. BullMQ's own tests run against ioredis 6.0.0 |
 | Prisma | **7.10.x**, exact: `prisma`, `@prisma/client`, `@prisma/adapter-pg` | Latest stable. **Never install `prisma` without a version** |
-| Postgres | 17 (`postgres:17-alpine`) | Any supported major ≥ 14 works (`date_bin`). 17 is widely hosted. Which major Render provisions is `UNVERIFIED` (U12); match it locally if it differs |
+| Postgres | 17 (`postgres:17-alpine`) | Any supported major ≥ 14 works (`date_bin`). 17 is widely hosted. Which major Render provisions is `UNVERIFIED` (U12); match it locally if it differs. (Resolved 2026-12-03: Render defaults to 18; `render.yaml` pins 17, see [ADR-0024](0024-render-blueprint.md)) |
 | Redis | 8 (`redis:8-alpine`) locally and in CI; Render Key Value (Valkey 8) in production | See [ADR-0016](0016-deployment.md) |
 | Zod | 4.x | Current stable; validated through NestJS's Standard Schema pipe |
 | Vitest | 5.x | Current stable |

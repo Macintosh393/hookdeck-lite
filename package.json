@@ -22,12 +22,15 @@
     "db:migrate": "turbo run db:migrate",
     "db:migrate:dev": "pnpm --filter @hdl/database run db:migrate:dev",
     "db:seed": "turbo run db:seed",
-    "db:studio": "pnpm --filter @hdl/database run db:studio"
+    "db:studio": "pnpm --filter @hdl/database run db:studio",
+    "loadtest": "pnpm --filter @hdl/loadtest start",
+    "smoke-test": "tsx scripts/smoke-test.ts"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
     "@hdl/core": "workspace:*",
     "@hdl/database": "workspace:*",
+    "@hdl/shared": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "prettier": "catalog:",

@@ -26,6 +26,6 @@ COPY --from=build /out/dist ./dist
 # The node image ships an unprivileged user called "node". Do not run as root.
 USER node
 EXPOSE 4000
-# Exec form (a JSON array): Node is PID 1's direct child and receives SIGTERM itself.
-# The shell form would wrap it in `sh -c`, which does not forward signals.
+# Exec form (a JSON array): Node itself is PID 1 and receives SIGTERM, which main.ts handles.
+# The shell form would make `sh -c` PID 1, which does not forward signals. See apps/api/Dockerfile.
 CMD ["node", "dist/main.js"]

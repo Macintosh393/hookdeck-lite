@@ -113,8 +113,11 @@ Run everything from the repository root. All of them work the same in PowerShell
 | `pnpm typecheck` | `tsc --noEmit` in every workspace |
 | `pnpm lint` | ESLint in every workspace, including the package-boundary rules |
 | `pnpm test` | Unit tests. No Postgres or Redis needed |
-| `pnpm test:integration` | Integration tests against the real Postgres and Redis (uses `.env.test`: database `hookdeck_test`, Redis index 1) |
+| `pnpm test:integration` | Integration and e2e tests against the real Postgres and Redis, with coverage thresholds (uses `.env.test`: database `hookdeck_test`, Redis index 1; the e2e project uses `hookdeck_e2e`, index 2) |
 | `pnpm send-webhook` | Sign and post a sample webhook to the running api. Flags: `--same-id`, `--bad-signature`, `--source <slug>`, `--url <base>`, `--secret <whsec>`, `--type <type>`, `--amount <n>` |
+| `pnpm loadtest` | NFR1 load test of `POST /in/loadtest` (api, worker and receiver must be running; see README "Performance") |
+| `pnpm smoke-test` | Check a running deployment: probes, API key, one webhook to `SUCCEEDED`. Flags: `--url <base>`, `--api-key <key>`, `--source <slug>`, `--secret <whsec>`, `--timeout <s>` |
+| `docker compose --profile full up -d --build` | The whole system in containers: migrate, seed, api on 3001, worker. Run `pnpm db:seed` on the host afterwards before going back to `pnpm dev` |
 | `pnpm format` / `pnpm format:check` | Prettier |
 
 One workspace only: `pnpm turbo run test --filter=@hdl/core`. One test file:

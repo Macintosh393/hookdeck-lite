@@ -1,0 +1,98 @@
+# Continuous integration: every push and pull request.
+# install -> lint -> typecheck -> unit tests (with coverage thresholds), then integration and e2e
+# tests against Postgres and Redis service containers, and a build of the two production images.
+# Decisions: docs/adr/0016-deployment.md, docs/adr/0014-testing-strategy.md, docs/TESTING.md#in-ci-github-actions
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # pnpm at the version in package.json "packageManager", Node 24, and
+      # `pnpm install --frozen-lockfile` with the pnpm store cached between runs.
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      # Turborepo's local cache: unchanged workspaces are not rebuilt or re-checked.
+      - uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-checks-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-checks-${{ runner.os }}-
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # Unit tests. shared and core enforce their coverage thresholds here.
+      - run: pnpm test
+
+  integration:
+    name: Integration and e2e tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hookdeck
+          POSTGRES_PASSWORD: hookdeck
+          POSTGRES_DB: hookdeck_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hookdeck" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+    # The same values as .env.test, set explicitly so CI does not depend on the file. The e2e
+    # tests derive their own database (hookdeck_e2e) and Redis index (2) from these.
+    env:
+      DATABASE_URL: postgresql://hookdeck:hookdeck@localhost:5432/hookdeck_test
+      REDIS_URL: redis://localhost:6379/1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+      - uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-integration-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-integration-${{ runner.os }}-
+      # Integration tests of core, worker and api, then the api's e2e project. The api and worker
+      # runs enforce their coverage thresholds.
+      - run: pnpm test:integration
+
+  images:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # Built, not pushed: Render builds its own from the repository. This catches a broken
+      # Dockerfile before a deploy does.
+      - run: docker build -f apps/api/Dockerfile -t hookdeck-lite-api .
+      - run: docker build -f apps/worker/Dockerfile -t hookdeck-lite-worker .
+      - run: docker build -f tools/mock-receiver/Dockerfile -t hookdeck-lite-mock-receiver .

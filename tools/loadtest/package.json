@@ -2,6 +2,22 @@
   "name": "@hdl/loadtest",
   "version": "0.1.0",
   "private": true,
-  "description": "autocannon script for ingestion latency (NFR1). Built on Day 4 (docs/PLAN.md).",
-  "type": "module"
+  "description": "autocannon load test of the ingestion endpoint under the NFR1 conditions (docs/PRD.md#nfr1-measurement-conditions).",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@hdl/core": "workspace:*",
+    "@hdl/database": "workspace:*",
+    "autocannon": "catalog:"
+  },
+  "devDependencies": {
+    "@types/autocannon": "catalog:",
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
 }

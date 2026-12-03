@@ -256,7 +256,8 @@ Each criterion is written to be turned into a test. "AC" numbers are referenced 
 - Load: `autocannon` with 10 connections, 5 s warm-up, 30 s measured run. The load-test tenant's
   `ingestRateLimit` is raised so no request is rate limited.
 - Pass: p95 < 20 ms and zero non-`2xx` responses. p50 and p99 are recorded too.
-- If `autocannon` does not report p95 directly (`UNVERIFIED`), record p97.5, which is stricter.
+- `autocannon` does not report p95 directly (resolved item U11 in [PLAN.md](PLAN.md#results)). `tools/loadtest`
+  computes the exact p95 from the per-request response times and records p97.5, which is stricter, beside it.
 
 ### NFR3 bound
 

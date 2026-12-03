@@ -12,16 +12,19 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 export default defineConfig({
   test: {
-    include: ['test/**/*.int.test.ts'],
+    include: ['src/**/*.test.ts', 'test/**/*.int.test.ts'],
     // Checks that Postgres and Redis answer and applies migrations to the test database, once.
     globalSetup: ['test/global-setup.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // `pnpm test:integration` passes --coverage. The unit tests run here too (src/**/*.test.ts),
+    // so the number covers both levels. Thresholds: docs/TESTING.md#coverage-targets
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts', 'src/main.ts'],
       reporter: ['text-summary', 'html'],
+      thresholds: { lines: 80, branches: 70 },
     },
   },
 });

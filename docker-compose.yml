@@ -1,8 +1,31 @@
 # Local infrastructure for development, demos and integration tests.
-#   docker compose up -d                    everything
-#   docker compose up -d postgres redis     only what the integration tests need
-# The api and the worker run on the host (pnpm dev), not in containers. Day 4 adds a full profile.
+#   docker compose up -d                       Postgres, Redis and the mock receiver
+#   docker compose up -d postgres redis        only what the integration tests need
+#   docker compose --profile full up -d --build   the whole system in containers: also migrates,
+#                                              seeds, and runs the api (port 3001) and the worker
+# Without a profile the api and the worker run on the host (pnpm dev). Do not run both at once:
+# the containers and pnpm dev would both use port 3001.
+# The full profile reads SECRETS_MASTER_KEY and SEED_API_KEY from .env (pnpm setup:env).
 name: hookdeck-lite
+
+# Settings shared by the seed, the api and the worker containers. Compose substitutes ${...} from
+# the .env file next to this one.
+x-app-environment: &app-environment
+  NODE_ENV: production
+  LOG_LEVEL: info
+  DATABASE_URL: postgresql://hookdeck:hookdeck@postgres:5432/hookdeck
+  REDIS_URL: redis://redis:6379/0
+  # `:-`, not `:?`: Compose substitutes variables in the whole file, other profiles included, so a
+  # required-variable check would break `docker compose up -d postgres redis` without a .env.
+  # Without a key the seed container fails instead, and the api and the worker never start.
+  SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:-}
+  # The api reads these two as well as the worker (docs/ARCHITECTURE.md#configuration): it checks
+  # new destination URLs against the allowlist, and gives a replay its maxAttempts.
+  # The demo destination is the mock-receiver container, a private address. Production sets the
+  # allowlist empty (docs/SECURITY.md#ssrf-protection).
+  SSRF_ALLOWLIST: mock-receiver
+  # Part of the demo backoff profile (see the worker): five attempts.
+  DELIVERY_MAX_ATTEMPTS: '5'
 
 services:
   postgres:
@@ -48,6 +71,64 @@ services:
       MOCK_RECEIVER_PORT: '4000'
     ports:
       - '4000:4000'
+
+  # --- profile "full": the api and the worker in containers, as in production ---
+
+  # One shot: applies the migrations and seeds the demo tenant, then exits.
+  seed:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: seed
+    environment:
+      <<: *app-environment
+      # The worker reaches the receiver by its service name, not localhost.
+      MOCK_RECEIVER_URL: http://mock-receiver:4000
+      # Empty when there is no .env: the seed then stops with "Run `pnpm setup:env`".
+      SEED_API_KEY: ${SEED_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      <<: *app-environment
+      PORT: '3001'
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - '3001:3001'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      <<: *app-environment
+      # The demo backoff profile (docs/QUEUES.md#worked-delay-table): retries in seconds.
+      # DELIVERY_MAX_ATTEMPTS is in the shared block above, because replays read it in the api.
+      BACKOFF_BASE_MS: '1000'
+      BACKOFF_CAP_MS: '10000'
+    # Docker sends SIGTERM and waits this long before SIGKILL. The worker needs up to 25 s to let
+    # active deliveries finish (docs/QUEUES.md#graceful-shutdown); the default is 10 s.
+    stop_grace_period: 30s
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mock-receiver:
+        condition: service_started
 
 volumes:
   postgres-data:
