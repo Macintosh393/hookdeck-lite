@@ -35,14 +35,16 @@ The demo seed needs to point its destinations at wherever the worker can reach t
 - A new optional variable, `MOCK_RECEIVER_URL`, tells the seed where the demo destinations point. Unset,
   it is `http://localhost:<MOCK_RECEIVER_PORT>` as before.
 - `docker compose --profile full up -d --build` runs seed, api, worker, Postgres, Redis and the mock
-  receiver, with the demo backoff profile and `SSRF_ALLOWLIST=mock-receiver`.
+  receiver, with the demo backoff profile and `SSRF_ALLOWLIST=mock-receiver`. The api gets the allowlist
+  and `DELIVERY_MAX_ATTEMPTS` as well as the worker, because it checks destination URLs and creates
+  replays.
 
 ## Alternatives considered
 
 | Option | Why not |
 |---|---|
 | A separate migration image or job | Render's pre-deploy command runs in the service's image; a second image would need a second service or a manual step on each deploy |
-| Run migrations when the api starts | Two api instances would race; a failed migration would crash-loop the api instead of failing the deploy |
+| Run migrations when the api starts | Two api instances would race, and every restart runs the migration again, so one that fails stops the api from starting instead of failing only the deploy. Not chosen where a pre-deploy command exists. The free api of the $7 option has none and runs one instance, so it does this anyway ([ADR-0024](0024-render-blueprint.md)) |
 | Make `prisma` a production dependency of `@hdl/database` | It would land in the worker image too, which never migrates |
 | `npm install prisma@7.10.1` in the run stage | Bypasses the lockfile; the version could drift from the one the client was generated with |
 | `turbo prune --docker` | Better layer caching for dependency installs, at the cost of a more complex Dockerfile. Worth it if CI builds images often; it does not today |

@@ -40,7 +40,8 @@ commands do not exist.
   repository. The key must be identical on the api and the worker, so `generateValue` (one value per
   service) is not used.
 - `SSRF_ALLOWLIST` is not set anywhere in production. The worker uses the demo backoff profile so a failing
-  demo delivery goes `DEAD` in seconds.
+  demo delivery goes `DEAD` in seconds. The api gets the profile's `DELIVERY_MAX_ATTEMPTS` too, because it
+  sets `maxAttempts` on the deliveries a replay creates.
 - The dashboard is a Vercel project with root directory `apps/web`; `apps/web/vercel.json` builds it with
   Turborepo so `@hdl/shared` is compiled first. `NEXT_PUBLIC_API_URL` is set in the Vercel project.
 - `pnpm smoke-test --url <api> --api-key <key>` checks a deployment: probes, API key, one webhook to

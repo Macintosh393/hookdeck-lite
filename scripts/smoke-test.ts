@@ -5,7 +5,8 @@
 //   --api-key <key>    management API key (default: SEED_API_KEY)
 //   --source <slug>    source to post to (default: demo-orders, created by the seed)
 //   --secret <whsec>   the source's secret; if omitted it is read from the database and decrypted
-//   --timeout <s>      how long to wait for the delivery (default: 90; a free api may be waking up)
+//   --timeout <s>      how long to wait for the api to wake (a free api sleeps), and then again
+//                      for the delivery (default: 90 each)
 //
 // Exits with code 1 and says which step failed.
 import { randomUUID } from 'node:crypto';
@@ -34,7 +35,7 @@ loadDotEnvFile();
 const env = parseEnv();
 const baseUrl = (flags.url ?? `http://localhost:${env.PORT}`).replace(/\/+$/, '');
 const apiKey = flags['api-key'] ?? env.SEED_API_KEY;
-const deadline = Date.now() + Number(flags.timeout) * 1000;
+const timeoutMs = Number(flags.timeout) * 1000;
 
 async function readSecret(slug: string): Promise<string> {
   const prisma = createPrismaClient(env.DATABASE_URL);
@@ -63,7 +64,8 @@ async function main(): Promise<void> {
 
   // A free Render api sleeps after 15 idle minutes and takes about a minute to wake: retry /health.
   let health: Response | null = null;
-  while (Date.now() < deadline) {
+  const wakeDeadline = Date.now() + timeoutMs;
+  while (Date.now() < wakeDeadline) {
     health = await fetch(`${baseUrl}/health`).catch(() => null);
     if (health?.status === 200) break;
     await wait(2000);
@@ -94,12 +96,21 @@ async function main(): Promise<void> {
   const accepted = (await ingest.json()) as IngestResponse;
   step(`POST /in/${flags.source}`, ingest.status === 202, `${ingest.status} ${accepted.id}`);
 
+  // Its own deadline: a slow wake-up above must not use up the time the delivery gets.
   let event: EventDetail | null = null;
-  while (Date.now() < deadline) {
-    const response = await fetch(`${baseUrl}/api/v1/events/${accepted.id}`, { headers: auth });
-    event = (await response.json()) as EventDetail;
-    const settled = event.deliveries.every((d) => d.status === 'SUCCEEDED' || d.status === 'DEAD');
-    if (event.status === 'FANNED_OUT' && event.deliveries.length > 0 && settled) break;
+  const deliveryDeadline = Date.now() + timeoutMs;
+  while (Date.now() < deliveryDeadline) {
+    // A failed request or a non-200 answer (the api restarting, say) is retried, not parsed.
+    const response = await fetch(`${baseUrl}/api/v1/events/${accepted.id}`, {
+      headers: auth,
+    }).catch(() => null);
+    if (response?.status === 200) {
+      event = (await response.json()) as EventDetail;
+      const settled = event.deliveries.every(
+        (d) => d.status === 'SUCCEEDED' || d.status === 'DEAD',
+      );
+      if (event.status === 'FANNED_OUT' && event.deliveries.length > 0 && settled) break;
+    }
     await wait(500);
   }
   const statuses = event?.deliveries.map((d) => d.status) ?? [];

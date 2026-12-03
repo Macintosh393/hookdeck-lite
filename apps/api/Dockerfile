@@ -16,8 +16,9 @@ COPY . .
 RUN pnpm install --frozen-lockfile --filter "@hdl/api..."
 # Turborepo builds the dependencies first and generates the Prisma client before compiling.
 RUN pnpm turbo run build --filter=@hdl/api
-# `pnpm deploy` copies a package and its dependencies to a folder as real files, so it can be copied
-# into the next stage (node_modules inside the workspace are symlinks into a shared store).
+# LEARN: `pnpm deploy` copies a package and its dependencies to a folder as real files, so it can be
+# copied into the next stage (node_modules inside the workspace are symlinks into a shared store).
+# See docs/adr/0023-container-images.md#decision
 RUN pnpm --filter @hdl/api deploy --prod /out/api
 # The migration tooling: the database package with its dev dependencies, which include the Prisma CLI.
 RUN pnpm --filter @hdl/database deploy /out/database
@@ -44,7 +45,7 @@ COPY --from=build /repo/packages/database/prisma7.config.ts /app/database/prisma
 # The node image ships an unprivileged user called "node". Do not run as root.
 USER node
 EXPOSE 3001
-# Exec form (a JSON array): Node runs as PID 1's direct child and receives SIGTERM itself, so the
-# shutdown hooks in create-app.ts run. The shell form would wrap it in `sh -c`, which does not
-# forward signals.
+# LEARN: exec form (a JSON array) makes Node itself PID 1, so it receives SIGTERM. PID 1 gets no
+# default signal action, so it stops only because enableShutdownHooks() in create-app.ts handles
+# SIGTERM. The shell form would make `sh -c` PID 1, which does not forward signals. See ADR-0023.
 CMD ["node", "dist/main.js"]

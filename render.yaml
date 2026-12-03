@@ -44,6 +44,9 @@ services:
       # The dashboard's origin, e.g. https://hookdeck-lite.vercel.app
       - key: CORS_ORIGINS
         sync: false
+      # Must match the worker's: the api gives a replayed delivery its maxAttempts.
+      - key: DELIVERY_MAX_ATTEMPTS
+        value: '5'
 
   - type: worker
     name: hookdeck-lite-worker

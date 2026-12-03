@@ -131,9 +131,13 @@ describe('NFR4 Redis is unreachable during ingestion', () => {
       host: redisUrl.hostname,
       port: Number(redisUrl.port || 6379),
     });
+    // The same URL with only the address changed, so a password, the index and options survive.
+    const proxiedUrl = new URL(redisUrl);
+    proxiedUrl.hostname = '127.0.0.1';
+    proxiedUrl.port = String(proxy.port);
     const sweeper = { SWEEPER_INTERVAL_MS: 1000, SWEEPER_STUCK_AFTER_MS: 2000 };
     const overrides = {
-      REDIS_URL: `redis://127.0.0.1:${proxy.port}${redisUrl.pathname}`,
+      REDIS_URL: proxiedUrl.toString(),
       SWEEPER_INTERVAL_MS: String(sweeper.SWEEPER_INTERVAL_MS),
       SWEEPER_STUCK_AFTER_MS: String(sweeper.SWEEPER_STUCK_AFTER_MS),
     };

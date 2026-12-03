@@ -448,7 +448,7 @@ Found on the way:
   proxy while webhooks arrive: all `202`, all delivered after it comes back). Each was checked to fail
   with the behaviour it protects switched off.
 - **Coverage thresholds** for api (lines 75 / branches 65) and worker (80 / 70), on top of the existing
-  core and shared ones. Measured: api 96.8 / 86.9, worker 97.1 / 90.4.
+  core and shared ones. Measured: api 96.8 / 86.9, worker 97.1 / 89.8.
 - **`pnpm loadtest`** (`tools/loadtest`, autocannon): NFR1 measured at p95 **18.08 ms** (p50 12.87,
   p99 26.33, 736 req/s, 0 non-2xx) on the lead's laptop. Numbers and machine in the README.
 - **Images and compose**: multi-stage `Dockerfile`s for api (with a `seed` target) and worker built with

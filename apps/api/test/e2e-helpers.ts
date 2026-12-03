@@ -41,8 +41,9 @@ export interface WorkerProcess {
  * Starts a worker as a separate Node process and resolves once it has logged "Worker started".
  * tsx runs the TypeScript sources, so no build of the worker is needed.
  *
- * `child.kill('SIGKILL')` is forceful on Windows and Linux alike. A plain `child.kill()` would be
- * forceful on Windows but a catchable SIGTERM on Linux (docs/TESTING.md#resilience-tests-day-4).
+ * LEARN: `child.kill('SIGKILL')` is forceful on Windows and Linux alike. A plain `child.kill()`
+ * is forceful on Windows but a catchable SIGTERM on Linux, where the worker's shutdown hook would
+ * run and the crash test would prove nothing. See docs/TESTING.md#resilience-tests-day-4
  */
 export async function startWorkerProcess(
   env: Record<string, string>,
@@ -93,15 +94,20 @@ export async function startWorkerProcess(
       rejectStart(new Error(`Worker exited with code ${code}. stderr:\n${stderr.join('')}`));
     });
   });
-  await started;
-
-  return {
-    logs: () => lines,
-    async kill() {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exited;
-    },
+  const kill = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
   };
+  try {
+    await started;
+  } catch (error) {
+    // A worker that is slow to start would otherwise run on unseen, sweeping and delivering the
+    // rows of the next test file, and outlive the test run.
+    await kill();
+    throw error;
+  }
+
+  return { logs: () => lines, kill };
 }
 
 export interface E2eSystem {
@@ -125,11 +131,25 @@ export interface E2eSystem {
  */
 export async function startSystem(overrides: Record<string, string> = {}): Promise<E2eSystem> {
   const t = await createTestApp(overrides);
-  await t.app.listen(0, '127.0.0.1');
-  const baseUrl = await t.app.getUrl();
-  const receiver = await createMockReceiver({ log: false }).listen(0);
-  const tenant = await createTenant(t.prisma, t.env);
-  const key = await tenant.addApiKey();
+  let receiver: MockReceiver | undefined;
+  let tenant: TestTenant | undefined;
+  let baseUrl: string;
+  let key: TestApiKey;
+  try {
+    await t.app.listen(0, '127.0.0.1');
+    baseUrl = await t.app.getUrl();
+    receiver = await createMockReceiver({ log: false }).listen(0);
+    tenant = await createTenant(t.prisma, t.env);
+    key = await tenant.addApiKey();
+  } catch (error) {
+    // The caller gets no system to close, so close what was started here.
+    await receiver?.close();
+    await tenant?.remove().catch(() => {});
+    await t.close();
+    throw error;
+  }
+  const startedReceiver = receiver;
+  const startedTenant = tenant;
 
   async function call<T>(method: string, path: string, body?: unknown) {
     const response = await fetch(`${baseUrl}${path}`, {
@@ -147,14 +167,14 @@ export async function startSystem(overrides: Record<string, string> = {}): Promi
   return {
     t,
     baseUrl,
-    receiver,
-    tenant,
+    receiver: startedReceiver,
+    tenant: startedTenant,
     key,
     workerEnv: { ...overrides, BULLMQ_PREFIX: t.env.BULLMQ_PREFIX },
     call,
     async close() {
-      await receiver.close();
-      await tenant.remove();
+      await startedReceiver.close();
+      await startedTenant.remove();
       await t.close();
     },
   };
@@ -288,6 +308,10 @@ export interface TcpProxy {
 /**
  * A TCP proxy to `target`. Used to simulate a Redis outage for one api and one worker without
  * stopping the Redis container that the other test files are using.
+ *
+ * LEARN: to a client, "Redis died" means its socket closed and new connects are refused. Closing
+ * every proxied socket and the listener produces exactly that, for these clients only.
+ * See docs/adr/0022-e2e-tests-own-database.md#decision
  */
 export async function startTcpProxy(target: { host: string; port: number }): Promise<TcpProxy> {
   const sockets = new Set<Socket>();

@@ -145,9 +145,17 @@ describe('E2E-2 failure -> DEAD -> replay', () => {
     // 3. The wait scheduled after each failed attempt never exceeds its ceiling. The stream
     //    carries each attempt's nextAttemptAt; the worker sets it right after the response, so
     //    nextAttemptAt - (start + duration) is the chosen delay plus a few ms of bookkeeping.
-    const attempted = stream.messages
-      .map(({ message }) => message)
-      .filter((m) => m.type === 'delivery.attempted' && m.data.deliveryId === originalId);
+    //    The worker publishes each attempt after committing it, so the API can say DEAD a moment
+    //    before the last message arrives: wait for it.
+    const attempted = await waitFor(
+      () => {
+        const forDelivery = stream.messages
+          .map(({ message }) => message)
+          .filter((m) => m.type === 'delivery.attempted' && m.data.deliveryId === originalId);
+        return forDelivery.length >= 4 ? forDelivery : null;
+      },
+      { timeoutMs: 5000, what: 'four delivery.attempted messages' },
+    );
     expect(attempted).toHaveLength(4);
     for (let i = 0; i < 3; i += 1) {
       const attempt = dead.attempts[i]!;

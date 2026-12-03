@@ -15,7 +15,17 @@ x-app-environment: &app-environment
   LOG_LEVEL: info
   DATABASE_URL: postgresql://hookdeck:hookdeck@postgres:5432/hookdeck
   REDIS_URL: redis://redis:6379/0
-  SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:?Run pnpm setup:env to create .env}
+  # `:-`, not `:?`: Compose substitutes variables in the whole file, other profiles included, so a
+  # required-variable check would break `docker compose up -d postgres redis` without a .env.
+  # Without a key the seed container fails instead, and the api and the worker never start.
+  SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:-}
+  # The api reads these two as well as the worker (docs/ARCHITECTURE.md#configuration): it checks
+  # new destination URLs against the allowlist, and gives a replay its maxAttempts.
+  # The demo destination is the mock-receiver container, a private address. Production sets the
+  # allowlist empty (docs/SECURITY.md#ssrf-protection).
+  SSRF_ALLOWLIST: mock-receiver
+  # Part of the demo backoff profile (see the worker): five attempts.
+  DELIVERY_MAX_ATTEMPTS: '5'
 
 services:
   postgres:
@@ -75,7 +85,8 @@ services:
       <<: *app-environment
       # The worker reaches the receiver by its service name, not localhost.
       MOCK_RECEIVER_URL: http://mock-receiver:4000
-      SEED_API_KEY: ${SEED_API_KEY:?Run pnpm setup:env to create .env}
+      # Empty when there is no .env: the seed then stops with "Run `pnpm setup:env`".
+      SEED_API_KEY: ${SEED_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -104,13 +115,10 @@ services:
       dockerfile: apps/worker/Dockerfile
     environment:
       <<: *app-environment
-      # The demo destination is the mock-receiver container, a private address. Production sets
-      # this empty (docs/SECURITY.md#ssrf-protection).
-      SSRF_ALLOWLIST: mock-receiver
       # The demo backoff profile (docs/QUEUES.md#worked-delay-table): retries in seconds.
+      # DELIVERY_MAX_ATTEMPTS is in the shared block above, because replays read it in the api.
       BACKOFF_BASE_MS: '1000'
       BACKOFF_CAP_MS: '10000'
-      DELIVERY_MAX_ATTEMPTS: '5'
     # Docker sends SIGTERM and waits this long before SIGKILL. The worker needs up to 25 s to let
     # active deliveries finish (docs/QUEUES.md#graceful-shutdown); the default is 10 s.
     stop_grace_period: 30s

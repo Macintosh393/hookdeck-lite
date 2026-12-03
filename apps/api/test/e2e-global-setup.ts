@@ -20,13 +20,16 @@ export default async function setup(): Promise<void> {
   // to do it: a server-level command needs a connection to some database.
   const admin = createPrismaClient(baseDatabaseUrl);
   try {
+    // Only a failed connection means "not reachable". Any later error (for example a role
+    // without CREATEDB) is reported as it is.
+    await admin.$queryRaw`SELECT 1`.catch((error: unknown) => {
+      throw new Error(NOT_REACHABLE, { cause: error });
+    });
     const existing = await admin.$queryRaw<
       unknown[]
     >`SELECT 1 FROM pg_database WHERE datname = ${E2E_DATABASE_NAME}`;
     if (existing.length === 0)
       await admin.$executeRawUnsafe(`CREATE DATABASE ${E2E_DATABASE_NAME}`);
-  } catch (error) {
-    throw new Error(NOT_REACHABLE, { cause: error });
   } finally {
     await admin.$disconnect();
   }

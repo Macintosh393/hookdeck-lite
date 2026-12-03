@@ -65,6 +65,9 @@ function makeBody(): string {
   return JSON.stringify({ ...base, padding: 'x'.repeat(BODY_BYTES - Buffer.byteLength(empty)) });
 }
 
+// LEARN: nearest-rank percentile. p95 is the sample at rank ceil(0.95 * n) of the sorted times,
+// a time that was really measured. A histogram rounded to whole ms could flip a pass near the
+// 20 ms target. See docs/PRD.md#nfr1-measurement-conditions
 /** The value below which `fraction` of the sorted samples fall (nearest-rank method). */
 function percentile(sorted: number[], fraction: number): number {
   if (sorted.length === 0) return Number.NaN;

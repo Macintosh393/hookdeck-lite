@@ -1,6 +1,6 @@
 # ADR-0016: Deploy on Render and Vercel, CI on GitHub Actions
 
-- **Status**: Accepted, with an open cost question for the human lead. Prices verified and the migration step refined in [ADR-0024](0024-render-blueprint.md)
+- **Status**: Accepted, with an open cost question for the human lead. The migration step is superseded by [ADR-0024](0024-render-blueprint.md) for a free api (migrations at container start), once that ADR is accepted; prices verified there
 - **Date**: 2026-11-12
 - **Deciders**: human lead (platform choice delegated to the docs session)
 
